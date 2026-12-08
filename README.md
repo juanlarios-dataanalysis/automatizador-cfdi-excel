@@ -1,4 +1,4 @@
-# SAT CFDI AI Workbench — Papel de Trabajo Contable Autónomo
+# Automatizador CFDI — XML y ZIP a Excel
 
 A standalone Python + Machine Learning web application for Mexican accountants (*Contadores Públicos*) and finance teams that turns **SAT *Descarga Masiva* `.zip` / `.xml` files** (CFDI 3.3 & 4.0, Nómina 1.2, Pagos 2.0 / REP) into clean, formula-driven **Excel workpapers (*Papeles de Trabajo Contables*)** in under a second.
 
