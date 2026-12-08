@@ -74,7 +74,7 @@ def test_multi_client_descarga_masiva_end_to_end() -> None:
 
     # Verify key fiscal alerts were caught automatically
     c1_obs = " ".join(a["Observación"] for a in rfcs["ROCA850412H89"]["alerts"])
-    assert "efectivo > $2,000" in c1_obs.lower()
+    assert "efectivo mayor a $2,000" in c1_obs.lower()
     assert "fecha de pago (2024)" in c1_obs.lower()
 
     c2_obs = " ".join(a["Observación"] for a in rfcs["TSI180615KQ4"]["alerts"])

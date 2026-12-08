@@ -106,7 +106,7 @@ def _write_factura_sheet(
         "Ejercicio", "Fecha de Emisión", "Efecto", f"RFC {counterparty_label}", counterparty_label,
         "Folio Fiscal (UUID)", "Uso de CFDI", "Método", "Forma de Pago", "Concepto",
         "Subtotal", "Descuento", "Imp. Trasladados", "Imp. Retenidos", "Total",
-        "Cuenta Contable (ML)", "Confianza", "Observación Fiscal",
+        "Cuenta Contable", "Observación",
     ]
     _style_header_row(ws, 1, headers, height=28)
 
@@ -131,7 +131,6 @@ def _write_factura_sheet(
             r["imp_retenidos"],
             f"=K{idx}-L{idx}+M{idx}-N{idx}",
             r.get("cuenta_contable", ""),
-            r.get("confianza_ml", 0.0),
             r.get("observacion_fiscal", ""),
         ]
         zebra = (idx % 2 == 1)
@@ -158,9 +157,6 @@ def _write_factura_sheet(
                 cell.number_format = FMT_ACCT
                 cell.alignment = Alignment(horizontal="right", vertical="center")
             elif ci == 17:
-                cell.number_format = FMT_PCT
-                cell.alignment = Alignment(horizontal="center", vertical="center")
-            elif ci == 18:
                 cell.alignment = Alignment(horizontal="left", vertical="center", wrap_text=True)
                 if r.get("nivel_riesgo") == "Alto":
                     cell.fill = ALERT_HIGH
@@ -176,7 +172,7 @@ def _write_factura_sheet(
     last_r = 1 + len(recs)
     tot_r = last_r + 1
     ws.cell(row=tot_r, column=1, value="Total")
-    for ci in range(1, 19):
+    for ci in range(1, 18):
         c = ws.cell(row=tot_r, column=ci)
         c.fill = TOT_FILL
         c.border = BORDER_TOTAL
@@ -190,12 +186,12 @@ def _write_factura_sheet(
             c.alignment = Alignment(horizontal="right", vertical="center")
     ws.row_dimensions[tot_r].height = 23
     ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:R{last_r}"
+    ws.auto_filter.ref = f"A1:Q{last_r}"
     _apply_widths(
         ws,
         {
             1: 11, 2: 15, 3: 11, 4: 16, 5: 28, 6: 38, 7: 34, 8: 10, 9: 24, 10: 40,
-            11: 15, 12: 14, 13: 16, 14: 15, 15: 15, 16: 30, 17: 11, 18: 36,
+            11: 15, 12: 14, 13: 16, 14: 15, 15: 15, 16: 30, 17: 38,
         },
     )
     _configure_print_landscape(ws)
@@ -469,11 +465,11 @@ def build_taxpayer_workbook(
         _configure_print_landscape(ws_rep)
 
     # ==========================================================================
-    # SHEET: Alertas Fiscales (only created when real alerts exist!)
+    # SHEET: Observaciones (only created when real alerts exist)
     # ==========================================================================
     if alerts:
-        ws_al = wb.create_sheet("Alertas Fiscales")
-        al_headers = ["Severidad", "Rol", "Efecto", "Fecha", "Contraparte", "Folio Fiscal (UUID)", "Total (MXN)", "Observación Fiscal / ML"]
+        ws_al = wb.create_sheet("Observaciones")
+        al_headers = ["Prioridad", "Rol", "Efecto", "Fecha", "Contraparte", "Folio Fiscal (UUID)", "Total (MXN)", "Observación"]
         _style_header_row(ws_al, 1, al_headers, height=26)
 
         sev_order = {"Alto": 0, "Revisar": 1}
@@ -604,7 +600,7 @@ def build_taxpayer_workbook(
         curr_r += 1
         cp_lbl = "Receptor" if is_emi else "Emisor"
         hdrs = [
-            "Ejercicio", f"RFC {cp_lbl}", cp_lbl, "CFDI", "Cuenta Contable (ML)",
+            "Ejercicio", f"RFC {cp_lbl}", cp_lbl, "CFDI", "Cuenta Contable",
             "Uso de CFDI", "Subtotal", "Descuento", "Imp. Trasladados", "Imp. Retenidos", "Total",
         ]
         _style_header_row(ws_res, curr_r, hdrs, height=28)
@@ -721,10 +717,10 @@ def build_taxpayer_workbook(
         high_c = sum(1 for a in alerts if a["Severidad"] == "Alto")
         med_c = sum(1 for a in alerts if a["Severidad"] == "Revisar")
         notes.append(
-            f"• Auditoría Fiscal / ML: Se detectaron {len(alerts)} observación(es) ({high_c} prioridad alta, {med_c} por revisar). Ver pestaña 'Alertas Fiscales' para detalle inmediato."
+            f"• Revisión recomendada: se detectaron {len(alerts)} observación(es) ({high_c} prioridad alta, {med_c} por revisar). Ver pestaña 'Observaciones'."
         )
     else:
-        notes.append("• Validación Fiscal / ML: Sin alertas de deducibilidad, duplicados ni diferencias aritméticas en el lote.")
+        notes.append("• Validación completa: todos los comprobantes cuadran aritméticamente y no se detectaron inconsistencias.")
 
     for note in notes:
         ws_res.merge_cells(start_row=curr_r, start_column=1, end_row=curr_r, end_column=11)
@@ -769,7 +765,7 @@ def build_firm_index_workbook(bundles: List[Dict[str, Any]]) -> bytes:
 
     headers = [
         "RFC", "Contribuyente", "Tipo Persona", "Ejercicios", "Total CFDIs",
-        "Nómina (Neto)", "Emitidos (Total)", "Recibidos (Total)", "Alertas Fiscales", "Archivo Excel Generado",
+        "Nómina (Neto)", "Emitidos (Total)", "Recibidos (Total)", "Observaciones", "Archivo Excel Generado",
     ]
     _style_header_row(ws, 4, headers, height=28)
 

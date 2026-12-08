@@ -360,7 +360,7 @@ class SATCFDIMLEngine:
                 and r["forma_pago_cod"] == "01"
                 and r["total_mxn"] > 2000.0
             ):
-                row_alerts.append(("Alto", "Pago en efectivo > $2,000 MXN (posible no deducible Art. 27 LISR)"))
+                row_alerts.append(("Alto", "Pago en efectivo mayor a $2,000 MXN (revisar deducibilidad)"))
 
             # Rule 3: Cross-year Fecha de Pago vs Fecha de Emisión (Nómina)
             if (
@@ -370,16 +370,16 @@ class SATCFDIMLEngine:
                 and r["fecha_pago"].year != r["fecha_emision"].year
             ):
                 row_alerts.append(
-                    ("Revisar", f"Fecha de Pago ({r['fecha_pago'].year}) distinta a Emisión ({r['fecha_emision'].year})")
+                    ("Revisar", f"Fecha de Pago ({r['fecha_pago'].year}) en ejercicio distinto a Emisión ({r['fecha_emision'].year})")
                 )
 
             # Rule 4: PPD invoice without REP in batch
             if r["tipo"] == "I" and r["metodo_pago"] == "PPD" and r["uuid"] not in paid_uuids:
-                row_alerts.append(("Revisar", "Factura PPD sin Complemento de Pago (REP) en el lote"))
+                row_alerts.append(("Revisar", "Factura PPD sin Complemento de Pago (REP) en este lote"))
 
             # Rule 5: Potential duplicate invoice (different UUID, same vendor/amount within 3 days)
             if idx in dup_indices and r["tipo"] in ("I", "E"):
-                row_alerts.append(("Alto", "Posible duplicado (mismo emisor, monto exacto y fecha cercana)"))
+                row_alerts.append(("Alto", "Posible duplicado (mismo emisor, monto y fecha cercana)"))
 
             # Rule 6: ML Isolation Forest statistical outlier (calibrated to avoid false alarms on tiny batches)
             grp_vals = amounts_by_role_tipo.get((r["rol_contribuyente"], r["tipo"]), [])
@@ -391,11 +391,11 @@ class SATCFDIMLEngine:
                     mod_z = 0.6745 * abs(r["total_mxn"] - med) / mad
                     is_strong_z = mod_z >= 3.5
                 if is_strong_z or ml_scores[idx] < -0.14:
-                    row_alerts.append(("Revisar", f"Perfil/monto atípico detectado por ML (score {ml_scores[idx]:.2f})"))
+                    row_alerts.append(("Revisar", "Monto o perfil inusual respecto al patrón habitual — conviene verificar"))
 
-            # Rule 7: Low ML categorization confidence on facturas (flag for quick human review)
+            # Rule 7: Low categorization confidence on facturas (flag gently without jargon)
             if r["tipo"] in ("I", "E") and conf < 0.55 and not row_alerts:
-                row_alerts.append(("Revisar", f"Clasificación contable con confianza baja ({conf:.0%}) — validar cuenta"))
+                row_alerts.append(("Revisar", "Validar cuenta contable sugerida"))
 
             if any(sev == "Alto" for sev, _ in row_alerts):
                 r["nivel_riesgo"] = "Alto"
