@@ -63,11 +63,6 @@ jupyter nbconvert --to notebook --execute --inplace notebooks/01_SAT_CFDI_ML_Tra
 
 ---
 
-## Deploy Free & Standalone on Streamlit Community Cloud (2 Minutes)
-
-1. Push this repository to GitHub (completely independent of Antigravity).
-2. Go to [share.streamlit.io](https://share.streamlit.io) → **Create app** → pick this GitHub repo, branch `main`, main file `app.py`.
-3. Click **Deploy** — you get a permanent live HTTPS link (e.g. `https://sat-cfdi-ai-workbench.streamlit.app`) you can share directly with accountants and demo clients!
 
 ---
 
