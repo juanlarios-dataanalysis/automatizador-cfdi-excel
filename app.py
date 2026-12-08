@@ -86,6 +86,9 @@ st.markdown(
         background-color: #15284A;
         color: #FFFFFF;
       }
+      [data-testid="stMetricValue"] {
+        font-size: 1.42rem !important;
+      }
     </style>
     """,
     unsafe_allow_html=True,
@@ -210,12 +213,12 @@ def render_taxpayer_detail(bundle: Dict[str, Any], fname: str, xlsx_bytes: bytes
                 x="Total MXN",
                 y="Cuenta Contable (ML)",
                 orientation="h",
-                title="Gastos / Facturas Recibidas por Cuenta Contable (Clasificación ML)",
+                title="Gastos por Cuenta Contable (ML)",
                 color_discrete_sequence=["#1F3864"],
                 text_auto=",.0f",
             )
             fig.update_layout(height=340, margin=dict(l=10, r=20, t=42, b=10), yaxis_title="")
-            c_left.plotly_chart(fig, use_container_width=True)
+            c_left.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
         elif nom_recs:
             df_n_sum = pd.DataFrame([
                 {
@@ -248,12 +251,12 @@ def render_taxpayer_detail(bundle: Dict[str, Any], fname: str, xlsx_bytes: bytes
                 x="Total MXN",
                 y="Receptor",
                 orientation="h",
-                title="Ingresos Facturados (Emitidos) por Cliente",
+                title="Ingresos Facturados por Cliente",
                 color_discrete_sequence=["#2E6B4E"],
                 text_auto=",.0f",
             )
             fig2.update_layout(height=340, margin=dict(l=10, r=20, t=42, b=10), yaxis_title="")
-            c_right.plotly_chart(fig2, use_container_width=True)
+            c_right.plotly_chart(fig2, use_container_width=True, config={"displayModeBar": False})
         elif nom_recs:
             df_emp = pd.DataFrame([
                 {
