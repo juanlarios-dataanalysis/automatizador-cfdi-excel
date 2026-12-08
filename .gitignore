@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+
+# Client / real taxpayer financial data (NEVER commit real CFDIs or Excel outputs!)
+client_data/
+inbox/
+*.xlsx
+
+# Large 18 MB raw SAT catalog (can be re-fetched anytime via scripts/fetch_sat_catalogs.py)
+data/official_sat/c_ClaveProdServ.json
+
+# Keep trained ML artifacts & synthetic zero-PII demo ZIP tracked for 1-click cloud deploy!
+!models/*.joblib
+!models/model_metrics.json
+!sample_data/Demo_Descarga_Masiva_SAT_MultiCliente.zip
