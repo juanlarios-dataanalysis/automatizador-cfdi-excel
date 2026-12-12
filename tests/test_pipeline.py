@@ -17,7 +17,11 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.cfdi_parser import detect_and_split_taxpayers, iter_xml_sources, parse_batch, parse_cfdi
 from src.excel_builder import DEFAULT_EXCEL_OPTIONS, build_multi_client_zip, build_taxpayer_workbook
 from src.ml_engine import MODELS_DIR, SATCFDIMLEngine
-from src.privacy_anonymizer import anonymize_feedback_record, scrub_pii_text
+from src.privacy_anonymizer import (
+    anonymize_feedback_record,
+    extract_quality_gated_patterns,
+    scrub_pii_text,
+)
 from src.sat_training_data import _xml_invoice
 from src.sat_visor_reconciler import parse_sat_visor_excel, reconcile_against_sat_visor
 
@@ -42,9 +46,10 @@ def test_repo_code_hygiene() -> None:
 
 def test_ml_models_loaded_and_accurate() -> None:
     engine = SATCFDIMLEngine(MODELS_DIR)
-    assert engine.is_ready, "ML models must exist under models/*.joblib"
-    assert engine.metrics["expense_classifier"]["accuracy"] >= 0.94
-    assert engine.metrics["expense_classifier"]["macro_f1"] >= 0.92
+    assert engine.is_ready, "Portable NPZ/JSON ML models must exist under models/"
+    assert not list(MODELS_DIR.glob("*.joblib")), "No fragile pickle .joblib files should remain"
+    assert engine.metrics["expense_classifier"]["accuracy"] >= 0.95
+    assert engine.metrics["expense_classifier"]["macro_f1"] >= 0.93
 
 
 def test_code_blind_mexican_invoices() -> None:
@@ -97,6 +102,20 @@ def test_pii_scrubber_and_anonymizer() -> None:
     assert anon["rango_monto"] == "2k-10k"
     assert "5700" not in str(anon)
     assert "lasl5510319d3" not in str(anon).lower()
+
+    # Verify automatic quality-gated extraction filters out low-confidence or stamping errors
+    patterns = extract_quality_gated_patterns([
+        {
+            "records": [
+                {"tipo": "I", "error_timbrado": "NO", "confianza_ml": 0.94, "cuenta_contable": "Salud y Honorarios Médicos", "clave_prod_serv_principal": "85121600", "uso_cfdi_cod": "D01", "efecto": "Ingreso", "total_mxn": 3200.0, "conceptos": dirty},
+                {"tipo": "I", "error_timbrado": "SI", "confianza_ml": 0.99, "cuenta_contable": "Salud y Honorarios Médicos", "clave_prod_serv_principal": "85121600", "uso_cfdi_cod": "D01", "efecto": "Ingreso", "total_mxn": 3200.0, "conceptos": "BAD STAMP"},
+                {"tipo": "I", "error_timbrado": "NO", "confianza_ml": 0.42, "cuenta_contable": "Papelería y Gastos de Oficina", "clave_prod_serv_principal": "01010101", "uso_cfdi_cod": "G03", "efecto": "Ingreso", "total_mxn": 500.0, "conceptos": "LOW CONF"},
+            ]
+        }
+    ])
+    assert len(patterns) == 1
+    assert patterns[0]["origen"] == "auto_validado"
+    assert "lasl5510319d3" not in str(patterns[0]).lower()
 
 
 def test_art151_personal_deduction_cash_rule() -> None:

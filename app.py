@@ -1,30 +1,34 @@
 """
-Automatizador CFDI — XML y ZIP a Excel (v2.0)
+Automatizador CFDI — XML y ZIP a Excel (v2.1)
 
-Aplicación web ejecutiva para contadores y contribuyentes en México:
-  - Alineada a los 4 Visores oficiales del SAT (Nómina, Facturas Emitidas y
-    Recibidas, Deducciones Personales Art. 151 LISR y Complementos de Pago).
-  - Conciliación 1-a-1 opcional contra el Excel oficial del Visor de Nómina SAT.
-  - Filtros interactivos en tiempo real, UUID visible en todas las vistas,
-    tema Claro / Oscuro, preferencias personalizables y edición en tabla de
-    cuentas contables con anonimización libre de PII.
-
-Procesamiento estrictamente en memoria RAM.
+Aplicación web ejecutiva inspirada en el diseño minimalista de Apple y las
+visualizaciones financieras de QuickBooks, alineada a los 4 Visores oficiales
+del SAT en México:
+  - Visor de Nómina (Detalle Mensual Ene–Dic + hoja oficial de UUIDs)
+  - Visor de Facturas Emitidas y Recibidas (PUE/PPD, IVA 16%/8%/0%/Exento, IEPS, Retenciones)
+  - Visor de Deducciones Personales (Art. 151 LISR — D01 a D10)
+  - Conciliador 1-a-1 contra Excel oficial del Visor de Nómina SAT
+  - Filtros en tiempo real, Modo Claro / Oscuro real sin fallas de contraste,
+    edición de cuentas contables y aprendizaje continuo libre de PII.
 """
 
 from __future__ import annotations
 
 import copy
+import hashlib
 import sys
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
-# Prevent stale-module ImportError during Streamlit Cloud hot-reloads after git push
+# Prevent stale-module ImportError during Streamlit Cloud hot-reloads
 if "src.excel_builder" in sys.modules and not hasattr(sys.modules["src.excel_builder"], "DEFAULT_EXCEL_OPTIONS"):
+    for _mod_name in [m for m in list(sys.modules) if m == "src" or m.startswith("src.")]:
+        del sys.modules[_mod_name]
+if "src.ml_engine" in sys.modules and not hasattr(sys.modules["src.ml_engine"], "PortableExpenseClassifier"):
     for _mod_name in [m for m in list(sys.modules) if m == "src" or m.startswith("src.")]:
         del sys.modules[_mod_name]
 
@@ -42,7 +46,8 @@ from src.excel_builder import (
 from src.ml_engine import MODELS_DIR, SATCFDIMLEngine
 from src.privacy_anonymizer import (
     anonymize_feedback_record,
-    submit_anonymized_feedback_optional,
+    extract_quality_gated_patterns,
+    record_anonymized_learning,
 )
 from src.sat_catalogs import ACCOUNTING_CATEGORIES, DEDUCCION_PERSONAL_USOS, MESES_ES
 from src.sat_visor_reconciler import (
@@ -60,169 +65,341 @@ st.set_page_config(
 
 
 # ==============================================================================
-# APPLE-INSPIRED LIGHT / DARK THEME ENGINE (ZERO EMOJIS)
+# BULLETPROOF APPLE + QUICKBOOKS LIGHT / DARK THEME ENGINE (ZERO EMOJIS)
 # ==============================================================================
-def inject_theme_css(dark_mode: bool) -> None:
+def get_palette(dark_mode: bool) -> Dict[str, str]:
     if dark_mode:
-        bg = "#0B0E14"
-        surface = "#141922"
-        surface_alt = "#1B2230"
-        border = "#283244"
-        ink = "#F2F5F9"
-        muted = "#9BA7B8"
-        accent = "#4F86C6"
-        accent_hover = "#3D73B3"
-        hero_bg = "linear-gradient(135deg, #131B2B 0%, #1B2A44 100%)"
-        hero_border = "#2A3B58"
-        notice_bg = "rgba(79, 134, 198, 0.12)"
-    else:
-        bg = "#FFFFFF"
-        surface = "#F5F5F7"
-        surface_alt = "#FAFAFC"
-        border = "#E5E5EA"
-        ink = "#1D1D1F"
-        muted = "#6E6E73"
-        accent = "#1D3557"
-        accent_hover = "#142640"
-        hero_bg = "linear-gradient(135deg, #1D3557 0%, #274772 100%)"
-        hero_border = "#1D3557"
-        notice_bg = "rgba(29, 53, 87, 0.06)"
+        return {
+            "bg": "#0F1014",
+            "surface": "#181920",
+            "surface_elev": "#20222B",
+            "surface_hover": "#2A2D39",
+            "border": "#2C2F3C",
+            "ink": "#F5F5F7",
+            "muted": "#989AA6",
+            "accent": "#2E7CF6",
+            "accent_hover": "#1D68DF",
+            "green": "#22C55E",
+            "teal": "#14B8A6",
+            "amber": "#F59E0B",
+            "red": "#EF4444",
+            "indigo": "#6366F1",
+            "shadow": "none",
+            "notice_bg": "rgba(46, 124, 246, 0.10)",
+            "grid": "rgba(255, 255, 255, 0.08)",
+        }
+    return {
+        "bg": "#F7F8FA",
+        "surface": "#FFFFFF",
+        "surface_elev": "#FFFFFF",
+        "surface_hover": "#F0F2F5",
+        "border": "#E5E7EB",
+        "ink": "#1D1D1F",
+        "muted": "#6E6E73",
+        "accent": "#1D3557",
+        "accent_hover": "#13243C",
+        "green": "#16A34A",
+        "teal": "#0D9488",
+        "amber": "#D97706",
+        "red": "#DC2626",
+        "indigo": "#2563EB",
+        "shadow": "0 2px 12px rgba(15, 23, 42, 0.04)",
+        "notice_bg": "rgba(29, 53, 87, 0.05)",
+        "grid": "rgba(15, 23, 42, 0.07)",
+    }
 
+
+def inject_theme_css(dark_mode: bool) -> Dict[str, str]:
+    p = get_palette(dark_mode)
     st.markdown(
         f"""
         <style>
-          html, body, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
-            background-color: {bg} !important;
-            color: {ink} !important;
-            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif !important;
+          @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+          html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {{
+            background-color: {p['bg']} !important;
+            color: {p['ink']} !important;
+            font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif !important;
+            -webkit-font-smoothing: antialiased;
           }}
           [data-testid="stHeader"] {{
-            background-color: {bg} !important;
+            background-color: {p['bg']} !important;
+            border-bottom: 1px solid {p['border']} !important;
           }}
-          [data-testid="stToolbar"] {{
-            color: {muted} !important;
+          [data-testid="stToolbar"], [data-testid="stToolbar"] button {{
+            color: {p['muted']} !important;
           }}
-          h1, h2, h3, h4, p, span, label, .stMarkdown {{
-            color: {ink};
+          .block-container {{
+            max-width: 1240px !important;
+            padding-top: 2.2rem !important;
+            padding-bottom: 3rem !important;
+          }}
+
+          /* Explicit text colors scoped safely */
+          h1, h2, h3, h4, .stMarkdown p, .stMarkdown li, label, [data-testid="stWidgetLabel"] p {{
+            color: {p['ink']} !important;
           }}
           [data-testid="stCaptionContainer"] p {{
-            color: {muted} !important;
+            color: {p['muted']} !important;
           }}
-          .eyebrow-bar {{
+
+          /* Top Eyebrow & Apple-style Open Hero */
+          .eyebrow-label {{
             font-size: 0.72rem;
             font-weight: 600;
-            letter-spacing: 0.10em;
+            letter-spacing: 0.12em;
             text-transform: uppercase;
-            color: {muted};
+            color: {p['muted']} !important;
             padding-top: 0.45rem;
           }}
-          .hero-card {{
-            background: {hero_bg};
-            border: 1px solid {hero_border};
-            border-radius: 14px;
-            padding: 1.45rem 1.75rem;
-            margin-top: 0.35rem;
-            margin-bottom: 1.0rem;
+          .hero-wrap {{
+            padding: 1.4rem 0 1.0rem 0;
           }}
-          .hero-card h1 {{
-            color: #FFFFFF !important;
-            font-size: 1.72rem;
-            font-weight: 650;
-            letter-spacing: -0.02em;
-            margin: 0 0 0.3rem 0;
+          .hero-title {{
+            font-size: clamp(1.75rem, 3.2vw, 2.5rem);
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            line-height: 1.12;
+            color: {p['ink']} !important;
+            margin: 0 0 0.55rem 0;
           }}
-          .hero-card p {{
-            color: #D7E3F4 !important;
-            font-size: 0.94rem;
+          .hero-sub {{
+            font-size: 1.02rem;
+            font-weight: 400;
+            line-height: 1.5;
+            color: {p['muted']} !important;
+            max-width: 760px;
             margin: 0;
-            line-height: 1.45;
           }}
-          .privacy-strip {{
-            background-color: {notice_bg};
-            border: 1px solid {border};
-            border-left: 3px solid {accent};
-            border-radius: 10px;
-            padding: 0.72rem 1rem;
-            font-size: 0.87rem;
-            color: {ink};
+          .privacy-banner {{
+            background-color: {p['notice_bg']};
+            border: 1px solid {p['border']};
+            border-left: 3px solid {p['accent']};
+            border-radius: 12px;
+            padding: 0.78rem 1.05rem;
+            font-size: 0.86rem;
+            line-height: 1.45;
+            color: {p['ink']} !important;
+            margin-bottom: 1.15rem;
+          }}
+
+          /* Bento Cards (QuickBooks / Apple aesthetic) */
+          .qb-grid {{
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 0.9rem;
+            margin: 0.75rem 0 1.15rem 0;
+          }}
+          .qb-card {{
+            background-color: {p['surface']};
+            border: 1px solid {p['border']};
+            border-radius: 16px;
+            padding: 1.1rem 1.25rem;
+            box-shadow: {p['shadow']};
+          }}
+          .qb-card-eyebrow {{
+            font-size: 0.70rem;
+            font-weight: 600;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            color: {p['muted']} !important;
+            margin-bottom: 0.35rem;
+          }}
+          .qb-card-value {{
+            font-size: 1.55rem;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            color: {p['ink']} !important;
+            line-height: 1.2;
+            word-break: break-word;
+          }}
+          .qb-card-sub {{
+            font-size: 0.80rem;
+            color: {p['muted']} !important;
+            margin-top: 0.35rem;
+          }}
+          .qb-dot {{
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            margin-right: 6px;
+            vertical-align: middle;
+          }}
+
+          /* QuickBooks Invoice Health Bar */
+          .qb-health-card {{
+            background-color: {p['surface']};
+            border: 1px solid {p['border']};
+            border-radius: 16px;
+            padding: 1.05rem 1.25rem;
+            box-shadow: {p['shadow']};
             margin-bottom: 1.05rem;
           }}
-          .privacy-strip strong {{
-            color: {ink};
+          .qb-bar-track {{
+            display: flex;
+            width: 100%;
+            height: 11px;
+            border-radius: 999px;
+            overflow: hidden;
+            background-color: {p['surface_hover']};
+            margin: 0.65rem 0 0.55rem 0;
           }}
-          [data-testid="stFileUploader"] section {{
-            background-color: {surface} !important;
-            border: 1px dashed {border} !important;
-            border-radius: 12px !important;
+          .qb-health-row {{
+            display: flex;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.8rem;
+            font-size: 0.84rem;
+            color: {p['muted']} !important;
           }}
-          [data-testid="stFileUploader"] section small,
-          [data-testid="stFileUploader"] section span {{
-            color: {muted} !important;
+          .qb-health-row strong {{
+            color: {p['ink']} !important;
           }}
-          [data-testid="stMetric"] {{
-            background-color: {surface};
-            border: 1px solid {border};
-            border-radius: 12px;
-            padding: 0.85rem 1rem;
-          }}
-          [data-testid="stMetricLabel"] p {{
-            color: {muted} !important;
-            font-size: 0.78rem !important;
-            font-weight: 500 !important;
-          }}
-          [data-testid="stMetricValue"] {{
-            font-size: 1.38rem !important;
-            font-weight: 650 !important;
-            color: {ink} !important;
-          }}
-          [data-testid="stExpander"] {{
-            background-color: {surface_alt} !important;
-            border: 1px solid {border} !important;
-            border-radius: 12px !important;
-          }}
-          [data-testid="stExpander"] summary p {{
-            color: {ink} !important;
-            font-weight: 500 !important;
-          }}
-          .stDownloadButton > button {{
-            background-color: {accent} !important;
+
+          /* Buttons — Fixes white-on-white on Preferencias & Upload in Dark Mode! */
+          .stDownloadButton button,
+          [data-testid="stBaseButton-primary"] {{
+            background-color: {p['accent']} !important;
             color: #FFFFFF !important;
-            font-weight: 600 !important;
-            border-radius: 10px !important;
             border: none !important;
-            padding: 0.55rem 1rem !important;
+            border-radius: 999px !important;
+            font-weight: 600 !important;
+            padding: 0.52rem 1.2rem !important;
           }}
-          .stDownloadButton > button:hover {{
-            background-color: {accent_hover} !important;
+          .stDownloadButton button:hover,
+          [data-testid="stBaseButton-primary"]:hover {{
+            background-color: {p['accent_hover']} !important;
             color: #FFFFFF !important;
           }}
-          .stButton > button, [data-testid="stPopover"] > button {{
-            background-color: {surface} !important;
-            color: {ink} !important;
-            border: 1px solid {border} !important;
+          .stDownloadButton button p,
+          [data-testid="stBaseButton-primary"] p {{
+            color: #FFFFFF !important;
+          }}
+
+          [data-testid="stBaseButton-secondary"],
+          [data-testid="stPopover"] button,
+          [data-testid="stFileUploaderDropzone"] button {{
+            background-color: {p['surface_elev']} !important;
+            color: {p['ink']} !important;
+            border: 1px solid {p['border']} !important;
+            border-radius: 999px !important;
+            font-weight: 500 !important;
+          }}
+          [data-testid="stBaseButton-secondary"]:hover,
+          [data-testid="stPopover"] button:hover,
+          [data-testid="stFileUploaderDropzone"] button:hover {{
+            background-color: {p['surface_hover']} !important;
+            border-color: {p['accent']} !important;
+          }}
+          [data-testid="stBaseButton-secondary"] p,
+          [data-testid="stPopover"] button p,
+          [data-testid="stPopover"] button span,
+          [data-testid="stPopover"] button svg,
+          [data-testid="stFileUploaderDropzone"] button span,
+          [data-testid="stFileUploaderDropzone"] button p {{
+            color: {p['ink']} !important;
+            fill: {p['ink']} !important;
+          }}
+
+          /* Popover Body & Dropdown Menus — Fixes white popup in Dark Mode! */
+          [data-testid="stPopoverBody"],
+          [data-baseweb="popover"],
+          [data-baseweb="popover"] > div,
+          [data-baseweb="menu"],
+          ul[role="listbox"] {{
+            background-color: {p['surface_elev']} !important;
+            color: {p['ink']} !important;
+            border: 1px solid {p['border']} !important;
+            border-radius: 16px !important;
+          }}
+          [data-testid="stPopoverBody"] p,
+          [data-testid="stPopoverBody"] span,
+          [data-testid="stPopoverBody"] label,
+          [data-testid="stPopoverBody"] div,
+          [role="option"],
+          [role="option"] span {{
+            color: {p['ink']} !important;
+          }}
+          [role="option"]:hover,
+          [aria-selected="true"][role="option"] {{
+            background-color: {p['surface_hover']} !important;
+          }}
+
+          /* File Uploader Dropzone */
+          [data-testid="stFileUploaderDropzone"] {{
+            background-color: {p['surface']} !important;
+            border: 1.5px dashed {p['border']} !important;
+            border-radius: 16px !important;
+            padding: 1.1rem !important;
+          }}
+          [data-testid="stFileUploaderDropzone"] small,
+          [data-testid="stFileUploaderDropzoneInstructions"] span {{
+            color: {p['muted']} !important;
+          }}
+          [data-testid="stFileUploaderFileName"],
+          [data-testid="stFileUploaderFileData"] small {{
+            color: {p['ink']} !important;
+          }}
+
+          /* Expanders, Inputs, Selectboxes */
+          [data-testid="stExpander"] {{
+            background-color: {p['surface']} !important;
+            border: 1px solid {p['border']} !important;
+            border-radius: 14px !important;
+          }}
+          [data-testid="stExpander"] summary,
+          [data-testid="stExpander"] summary p,
+          [data-testid="stExpander"] summary svg {{
+            color: {p['ink']} !important;
+            fill: {p['ink']} !important;
+            font-weight: 500 !important;
+          }}
+          [data-baseweb="select"] > div,
+          [data-baseweb="input"] > div,
+          .stTextInput input {{
+            background-color: {p['surface_elev']} !important;
+            color: {p['ink']} !important;
+            border-color: {p['border']} !important;
             border-radius: 10px !important;
-            font-weight: 500 !important;
           }}
-          .stSelectbox > div > div, .stMultiSelect > div > div, .stTextInput > div > div > input {{
-            background-color: {surface} !important;
-            color: {ink} !important;
-            border-color: {border} !important;
-            border-radius: 9px !important;
+          [data-baseweb="select"] span,
+          [data-baseweb="select"] svg {{
+            color: {p['ink']} !important;
+            fill: {p['ink']} !important;
           }}
+
+          /* Tabs */
           button[data-baseweb="tab"] p {{
-            color: {muted} !important;
+            color: {p['muted']} !important;
             font-weight: 500 !important;
+            font-size: 0.90rem !important;
           }}
           button[data-baseweb="tab"][aria-selected="true"] p {{
-            color: {ink} !important;
+            color: {p['ink']} !important;
             font-weight: 650 !important;
           }}
+          [data-baseweb="tab-highlight"] {{
+            background-color: {p['accent']} !important;
+          }}
+
+          /* Alerts & Info Banners */
+          [data-testid="stAlert"] {{
+            background-color: {p['surface']} !important;
+            border: 1px solid {p['border']} !important;
+            border-radius: 12px !important;
+          }}
+          [data-testid="stAlert"] p {{
+            color: {p['ink']} !important;
+          }}
+
+          /* Status Pills */
           .status-pill-ok {{
             display: inline-block;
-            background: rgba(16, 185, 129, 0.14);
-            color: {"#34D399" if dark_mode else "#065F46"};
-            border: 1px solid rgba(16, 185, 129, 0.35);
-            padding: 0.3rem 0.75rem;
+            background: rgba(22, 163, 74, 0.14);
+            color: {p['green']} !important;
+            border: 1px solid rgba(22, 163, 74, 0.35);
+            padding: 0.32rem 0.85rem;
             border-radius: 999px;
             font-size: 0.82rem;
             font-weight: 600;
@@ -230,25 +407,28 @@ def inject_theme_css(dark_mode: bool) -> None:
           .status-pill-warn {{
             display: inline-block;
             background: rgba(239, 68, 68, 0.14);
-            color: {"#F87171" if dark_mode else "#991B1B"};
+            color: {p['red']} !important;
             border: 1px solid rgba(239, 68, 68, 0.35);
-            padding: 0.3rem 0.75rem;
+            padding: 0.32rem 0.85rem;
             border-radius: 999px;
             font-size: 0.82rem;
             font-weight: 600;
           }}
+
+          /* Footer */
           .app-footer {{
-            margin-top: 2.8rem;
-            padding-top: 0.9rem;
-            border-top: 1px solid {border};
+            margin-top: 3rem;
+            padding-top: 1rem;
+            border-top: 1px solid {p['border']};
             text-align: center;
             font-size: 0.84rem;
-            color: {muted};
+            color: {p['muted']} !important;
           }}
         </style>
         """,
         unsafe_allow_html=True,
     )
+    return p
 
 
 @st.cache_resource(show_spinner=False)
@@ -270,6 +450,13 @@ def parse_and_enrich_cached(file_payloads: Tuple[Tuple[str, bytes], ...]) -> Dic
         "errors": errors,
         "source_count": len(sources),
     }
+
+
+def _safe_secrets_dict() -> Dict[str, Any]:
+    try:
+        return dict(st.secrets)
+    except Exception:
+        return {}
 
 
 def fmt_mxn(val: float, decimals: int = 2) -> str:
@@ -344,17 +531,131 @@ def _filter_bundle_records(bundle: Dict[str, Any], filters: Dict[str, Any]) -> D
     return out
 
 
-def _style_plotly(fig, dark_mode: bool) -> Any:
-    txt_col = "#E6EDF3" if dark_mode else "#1D1D1F"
-    grid_col = "rgba(255,255,255,0.08)" if dark_mode else "rgba(0,0,0,0.06)"
+# ==============================================================================
+# QUICKBOOKS / QUICKEN INSPIRED INTERACTIVE CHARTS
+# ==============================================================================
+def _build_cashflow_chart(
+    fac_emi: List[Dict[str, Any]],
+    fac_rec: List[Dict[str, Any]],
+    nom_recs: List[Dict[str, Any]],
+    pal: Dict[str, str],
+) -> Optional[go.Figure]:
+    """Monthly grouped bars + net balance line (QuickBooks Cash Flow / Quicken Net Income style)."""
+    months_present = sorted({
+        r.get("mes_num")
+        for r in (fac_emi + fac_rec + nom_recs)
+        if r.get("mes_num") and 1 <= int(r["mes_num"]) <= 12
+    })
+    if not months_present:
+        return None
+
+    m_labels = [MESES_ES[m][:3] for m in months_present]
+    has_both_fac = bool(fac_emi and fac_rec)
+
+    fig = go.Figure()
+    if has_both_fac:
+        ing_m = [round(sum(r["total_mxn"] for r in fac_emi if r.get("mes_num") == m and r["tipo"] == "I"), 2) for m in months_present]
+        gas_m = [round(sum(r["total_mxn"] for r in fac_rec if r.get("mes_num") == m and r["tipo"] == "I"), 2) for m in months_present]
+        net_m = [round(i - g, 2) for i, g in zip(ing_m, gas_m)]
+        fig.add_trace(go.Bar(name="Ingresos", x=m_labels, y=ing_m, marker_color=pal["green"], marker_cornerradius=6))
+        fig.add_trace(go.Bar(name="Gastos", x=m_labels, y=gas_m, marker_color=pal["indigo"], marker_cornerradius=6))
+        fig.add_trace(go.Scatter(
+            name="Flujo neto", x=m_labels, y=net_m, mode="lines+markers",
+            line=dict(color=pal["amber"], width=2.5), marker=dict(size=7),
+        ))
+        title = "Flujo Mensual — Ingresos vs. Gastos"
+    elif nom_recs:
+        grav_m = [round(sum(r["perc_grav"] for r in nom_recs if r.get("mes_num") == m), 2) for m in months_present]
+        exen_m = [round(sum(r["perc_exen"] for r in nom_recs if r.get("mes_num") == m), 2) for m in months_present]
+        isr_m = [round(sum(r["ded_isr"] for r in nom_recs if r.get("mes_num") == m), 2) for m in months_present]
+        fig.add_trace(go.Bar(name="Gravado", x=m_labels, y=grav_m, marker_color=pal["accent"], marker_cornerradius=6))
+        fig.add_trace(go.Bar(name="Exento", x=m_labels, y=exen_m, marker_color=pal["green"], marker_cornerradius=6))
+        fig.add_trace(go.Scatter(
+            name="ISR Retenido", x=m_labels, y=isr_m, mode="lines+markers",
+            line=dict(color=pal["red"], width=2.5), marker=dict(size=7),
+        ))
+        title = "Nómina Mensual — Gravado, Exento e ISR"
+    elif fac_rec:
+        gas_m = [round(sum(r["total_mxn"] for r in fac_rec if r.get("mes_num") == m and r["tipo"] == "I"), 2) for m in months_present]
+        fig.add_trace(go.Bar(name="Facturas Recibidas", x=m_labels, y=gas_m, marker_color=pal["accent"], marker_cornerradius=6))
+        title = "Evolución Mensual de Gastos y Deducciones"
+    else:
+        ing_m = [round(sum(r["total_mxn"] for r in fac_emi if r.get("mes_num") == m and r["tipo"] == "I"), 2) for m in months_present]
+        fig.add_trace(go.Bar(name="Facturas Emitidas", x=m_labels, y=ing_m, marker_color=pal["green"], marker_cornerradius=6))
+        title = "Evolución Mensual de Ingresos Facturados"
+
     fig.update_layout(
-        height=330,
-        margin=dict(l=10, r=20, t=42, b=10),
+        title=dict(text=title, font=dict(size=14, color=pal["ink"])),
+        barmode="group",
+        height=340,
+        margin=dict(l=8, r=12, t=46, b=16),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color=txt_col, family="-apple-system, BlinkMacSystemFont, Inter, sans-serif"),
-        xaxis=dict(gridcolor=grid_col, zerolinecolor=grid_col),
-        yaxis=dict(gridcolor="rgba(0,0,0,0)"),
+        font=dict(color=pal["ink"], family="Inter, -apple-system, sans-serif", size=12),
+        legend=dict(orientation="h", yanchor="bottom", y=1.01, xanchor="right", x=1.0, font=dict(color=pal["muted"])),
+        xaxis=dict(gridcolor="rgba(0,0,0,0)", tickfont=dict(color=pal["muted"])),
+        yaxis=dict(gridcolor=pal["grid"], zerolinecolor=pal["grid"], tickfont=dict(color=pal["muted"]), tickprefix="$"),
+    )
+    return fig
+
+
+def _build_donut_chart(
+    fac_rec: List[Dict[str, Any]],
+    nom_recs: List[Dict[str, Any]],
+    pal: Dict[str, str],
+    decimals: int,
+) -> Optional[go.Figure]:
+    """QuickBooks / Quicken style hollow ring donut chart with center total."""
+    ring_colors = [pal["accent"], pal["green"], pal["teal"], pal["indigo"], pal["amber"], "#EC4899", "#8B5CF6", "#64748B"]
+    if fac_rec:
+        df = pd.DataFrame([
+            {"Categoría": r["cuenta_contable"], "Monto": r["total_mxn"]}
+            for r in fac_rec if r["total_mxn"] > 0
+        ])
+        if df.empty:
+            return None
+        grp = df.groupby("Categoría", as_index=False)["Monto"].sum().sort_values("Monto", ascending=False)
+        labels = grp["Categoría"].tolist()
+        values = grp["Monto"].tolist()
+        total_val = sum(values)
+        title = "Gastos por Cuenta Contable"
+    elif nom_recs:
+        grav = sum(r["perc_grav"] for r in nom_recs)
+        exen = sum(r["perc_exen"] for r in nom_recs)
+        otros = sum(r["otros_pagos"] for r in nom_recs)
+        pairs = [(lbl, val) for lbl, val in [("Percepciones Gravadas", grav), ("Percepciones Exentas", exen), ("Otros Pagos", otros)] if val > 0]
+        if not pairs:
+            return None
+        labels = [x[0] for x in pairs]
+        values = [x[1] for x in pairs]
+        total_val = sum(values)
+        title = "Composición de Percepciones de Nómina"
+    else:
+        return None
+
+    fig = go.Figure(data=[
+        go.Pie(
+            labels=labels,
+            values=values,
+            hole=0.64,
+            textinfo="percent",
+            textfont=dict(color="#FFFFFF", size=11),
+            marker=dict(colors=ring_colors[:len(labels)], line=dict(color=pal["surface"], width=2)),
+            hovertemplate="<b>%{label}</b><br>$%{value:,.2f} (%{percent})<extra></extra>",
+        )
+    ])
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=14, color=pal["ink"])),
+        height=340,
+        margin=dict(l=8, r=8, t=46, b=16),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=pal["ink"], family="Inter, -apple-system, sans-serif", size=12),
+        legend=dict(orientation="v", yanchor="middle", y=0.5, font=dict(size=11, color=pal["muted"])),
+        annotations=[dict(
+            text=f"<b>{fmt_mxn(total_val, decimals)}</b><br><span style='font-size:10px;color:{pal['muted']}'>Total MXN</span>",
+            x=0.5, y=0.5, font=dict(size=13, color=pal["ink"]), showarrow=False,
+        )],
     )
     return fig
 
@@ -385,12 +686,14 @@ def _build_facturas_monthly_df(recs: List[Dict[str, Any]]) -> pd.DataFrame:
     return pd.DataFrame(out_rows)
 
 
+# ==============================================================================
+# TAXPAYER WORKBENCH VIEW
+# ==============================================================================
 def render_taxpayer_view(
     raw_bundle: Dict[str, Any],
     excel_opts: Dict[str, Any],
-    dark_mode: bool,
+    pal: Dict[str, str],
     visor_reconciliation: Optional[Dict[str, Any]] = None,
-    opt_in_feedback: bool = False,
 ) -> None:
     rfc = raw_bundle["rfc"]
     overrides_key = f"acct_overrides_{rfc}"
@@ -401,10 +704,10 @@ def render_taxpayer_view(
     decimals = int(excel_opts["decimales"])
     fmt_dt = str(excel_opts["formato_fecha"])
 
-    # Header + Primary Export Controls
-    col_title, col_dl = st.columns([2.8, 1.5])
+    # Taxpayer Header + Primary Downloads
+    col_title, col_dl = st.columns([2.7, 1.5])
     with col_title:
-        st.subheader(full_bundle["nombre"])
+        st.markdown(f"### {full_bundle['nombre']}")
         meta = [f"**RFC:** `{rfc}`", f"**Tipo:** {full_bundle['tipo_persona']}"]
         if full_bundle.get("regimen_fiscal"):
             meta.append(f"**Régimen:** {full_bundle['regimen_fiscal']}")
@@ -412,7 +715,7 @@ def render_taxpayer_view(
             meta.append(f"**Ejercicios:** {', '.join(str(y) for y in full_bundle['ejercicios'])}")
         st.caption("  |  ".join(meta))
 
-    # Interactive Filter Bar
+    # Interactive Real-Time Filter Bar
     all_recs = full_bundle["records"]
     ej_opts = ["Todos"] + sorted({str(r["ejercicio"]) for r in all_recs if r.get("ejercicio")})
     mes_opts = ["Todos"] + [MESES_ES[m] for m in sorted({r["mes_num"] for r in all_recs if r.get("mes_num")})]
@@ -423,7 +726,7 @@ def render_taxpayer_view(
         for r in all_recs
     })
 
-    with st.expander("Filtros y búsqueda", expanded=False):
+    with st.expander("Filtros y búsqueda en tiempo real", expanded=False):
         f1, f2, f3, f4 = st.columns(4)
         sel_ej = f1.selectbox("Ejercicio", ej_opts, key=f"f_ej_{rfc}")
         sel_mes = f2.selectbox("Periodo (Mes)", mes_opts, key=f"f_mes_{rfc}")
@@ -431,27 +734,17 @@ def render_taxpayer_view(
         sel_met = f4.selectbox("Método de Pago", met_opts, key=f"f_met_{rfc}")
 
         f5, f6, f7 = st.columns([1.8, 2.0, 1.1])
-        sel_cp = f5.selectbox("Contraparte (Emisor / Receptor)", cp_opts, key=f"f_cp_{rfc}")
+        sel_cp = f5.selectbox("Contraparte", cp_opts, key=f"f_cp_{rfc}")
         sel_q = f6.text_input("Buscar por UUID, RFC o Concepto", placeholder="Ej. 6AF514D6, honorarios, gasolina...", key=f"f_q_{rfc}")
         sel_obs = f7.checkbox("Solo con observaciones", value=False, key=f"f_obs_{rfc}")
 
     filters = {
-        "ejercicio": sel_ej,
-        "mes": sel_mes,
-        "efecto": sel_ef,
-        "metodo": sel_met,
-        "contraparte": sel_cp,
-        "query": sel_q,
-        "solo_obs": sel_obs,
+        "ejercicio": sel_ej, "mes": sel_mes, "efecto": sel_ef,
+        "metodo": sel_met, "contraparte": sel_cp, "query": sel_q, "solo_obs": sel_obs,
     }
     filters_active = (
-        sel_ej != "Todos"
-        or sel_mes != "Todos"
-        or sel_ef != "Todos"
-        or sel_met != "Todos"
-        or sel_cp != "Todas"
-        or bool(sel_q.strip())
-        or sel_obs
+        sel_ej != "Todos" or sel_mes != "Todos" or sel_ef != "Todos"
+        or sel_met != "Todos" or sel_cp != "Todas" or bool(sel_q.strip()) or sel_obs
     )
 
     view_bundle = _filter_bundle_records(full_bundle, filters) if filters_active else full_bundle
@@ -491,22 +784,60 @@ def render_taxpayer_view(
     rep_recs = [r for r in recs if r["tipo"] == "P"]
     alerts = view_bundle.get("alerts", [])
 
-    # KPI Row
+    # Bento KPI Strip (Apple + QuickBooks clean cards — zero truncation on mobile/desktop!)
     nom_neto = sum(r["total_mxn"] for r in nom_recs)
-    emi_tot = sum(r["total_mxn"] for r in fac_emi)
-    rec_tot = sum(r["total_mxn"] for r in fac_rec)
+    emi_tot = sum(r["total_mxn"] for r in fac_emi if r["tipo"] == "I")
+    rec_tot = sum(r["total_mxn"] for r in fac_rec if r["tipo"] == "I")
+    iva_tras = sum(r.get("iva_trasladado", 0.0) for r in fac_emi if r["tipo"] == "I")
+    iva_acred = sum(r.get("iva_trasladado", 0.0) for r in fac_rec if r["tipo"] == "I")
     isr_nom = sum(r["ded_isr"] for r in nom_recs)
 
-    k1, k2, k3, k4, k5 = st.columns(5)
-    k1.metric("Comprobantes", f"{len(recs):,}")
-    k2.metric("Nómina (Neto)", fmt_mxn(nom_neto, decimals) if nom_recs else "—")
-    k3.metric("Facturas Emitidas", fmt_mxn(emi_tot, decimals) if fac_emi else "—")
-    k4.metric("Facturas Recibidas", fmt_mxn(rec_tot, decimals) if fac_rec else "—")
-    k5.metric(
-        "Observaciones",
-        len(alerts),
-        delta="Revisar" if alerts else "Sin incidencias",
-        delta_color="inverse" if alerts else "normal",
+    card2_eyebrow = "INGRESOS FACTURADOS" if fac_emi else "NÓMINA NETA PAGADA"
+    card2_val = fmt_mxn(emi_tot, decimals) if fac_emi else (fmt_mxn(nom_neto, decimals) if nom_recs else "—")
+    card2_sub = f"IVA trasladado: {fmt_mxn(iva_tras, decimals)}" if fac_emi else (f"ISR retenido: {fmt_mxn(isr_nom, decimals)}" if nom_recs else "Sin registros")
+
+    card3_eyebrow = "GASTOS Y DEDUCCIONES"
+    card3_val = fmt_mxn(rec_tot, decimals) if fac_rec else "—"
+    card3_sub = f"IVA acreditable: {fmt_mxn(iva_acred, decimals)}" if fac_rec else "Sin facturas recibidas"
+
+    if fac_emi and fac_rec:
+        iva_diff = iva_tras - iva_acred
+        card4_eyebrow = "BALANCE IVA (TRAS. - ACRED.)"
+        card4_val = fmt_mxn(iva_diff, decimals)
+        card4_sub = f"{len(alerts)} observación(es) por revisar" if alerts else "Sin incidencias fiscales"
+        card4_dot = pal["amber"] if alerts else pal["green"]
+    else:
+        card4_eyebrow = "SALUD FISCAL"
+        card4_val = f"{len(alerts)} por revisar" if alerts else "Sin incidencias"
+        card4_sub = "Revisar pestaña Observaciones" if alerts else "Todos los comprobantes cuadrados"
+        card4_dot = pal["red"] if any(a["Severidad"] == "Alto" for a in alerts) else (pal["amber"] if alerts else pal["green"])
+
+    st.markdown(
+        f"""
+        <div class="qb-grid">
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['accent']};"></span>COMPROBANTES</div>
+            <div class="qb-card-value">{len(recs):,}</div>
+            <div class="qb-card-sub">Nómina: {len(nom_recs)} · Emitidas: {len(fac_emi)} · Recibidas: {len(fac_rec)}</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['green']};"></span>{card2_eyebrow}</div>
+            <div class="qb-card-value">{card2_val}</div>
+            <div class="qb-card-sub">{card2_sub}</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['indigo']};"></span>{card3_eyebrow}</div>
+            <div class="qb-card-value">{card3_val}</div>
+            <div class="qb-card-sub">{card3_sub}</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{card4_dot};"></span>{card4_eyebrow}</div>
+            <div class="qb-card-value">{card4_val}</div>
+            <div class="qb-card-sub">{card4_sub}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     if not recs:
@@ -514,7 +845,7 @@ def render_taxpayer_view(
         return
 
     # Dynamic Tabs
-    tab_labels = ["Resumen", "Detalle Mensual (SAT)"]
+    tab_labels = ["Dashboard", "Detalle Mensual (SAT)"]
     if nom_recs:
         tab_labels.append(f"Nómina ({len(nom_recs)})")
     if fac_emi:
@@ -533,73 +864,68 @@ def render_taxpayer_view(
     tabs = st.tabs(tab_labels)
     t_idx = 0
 
-    bar_primary = "#4F86C6" if dark_mode else "#1D3557"
-    bar_secondary = "#34A874" if dark_mode else "#2E6B4E"
-
     # ------------------------------------------------------------------
-    # TAB 1: RESUMEN
+    # TAB 1: QUICKBOOKS-INSPIRED EXECUTIVE DASHBOARD (REACTS TO FILTERS!)
     # ------------------------------------------------------------------
     with tabs[t_idx]:
         t_idx += 1
+
+        # QuickBooks Invoice Payment Health Bar (PUE / PPD con REP vs PPD sin REP)
+        all_ing_fac = [r for r in (fac_emi + fac_rec) if r["tipo"] == "I"]
+        if all_ing_fac:
+            paid_rep_uuids = {p.get("id_documento") for r in rep_recs for p in r.get("pagos_rep", []) if p.get("id_documento")}
+            pue_sum = sum(r["total_mxn"] for r in all_ing_fac if r.get("metodo_pago") == "PUE")
+            ppd_paid_sum = sum(r["total_mxn"] for r in all_ing_fac if r.get("metodo_pago") == "PPD" and r["uuid"] in paid_rep_uuids)
+            ppd_open_sum = sum(r["total_mxn"] for r in all_ing_fac if r.get("metodo_pago") == "PPD" and r["uuid"] not in paid_rep_uuids)
+            tot_h = max(pue_sum + ppd_paid_sum + ppd_open_sum, 1.0)
+            pct_pue = 100.0 * pue_sum / tot_h
+            pct_rep = 100.0 * ppd_paid_sum / tot_h
+            pct_open = 100.0 * ppd_open_sum / tot_h
+            st.markdown(
+                f"""
+                <div class="qb-health-card">
+                  <div class="qb-card-eyebrow">ESTATUS DE FACTURACIÓN (MÉTODO DE PAGO SAT)</div>
+                  <div class="qb-bar-track">
+                    <div style="width:{pct_pue:.1f}%;background:{pal['green']};"></div>
+                    <div style="width:{pct_rep:.1f}%;background:{pal['teal']};"></div>
+                    <div style="width:{pct_open:.1f}%;background:{pal['amber']};"></div>
+                  </div>
+                  <div class="qb-health-row">
+                    <span><span class="qb-dot" style="background:{pal['green']};"></span><strong>{fmt_mxn(pue_sum, decimals)}</strong> PUE (Pago en una exhibición)</span>
+                    <span><span class="qb-dot" style="background:{pal['teal']};"></span><strong>{fmt_mxn(ppd_paid_sum, decimals)}</strong> PPD con REP</span>
+                    <span><span class="qb-dot" style="background:{pal['amber']};"></span><strong>{fmt_mxn(ppd_open_sum, decimals)}</strong> PPD sin REP en lote</span>
+                  </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
         c_left, c_right = st.columns(2)
-        if fac_rec:
-            df_cat = pd.DataFrame([
-                {"Cuenta Contable": r["cuenta_contable"], "Total MXN": r["total_mxn"]}
-                for r in fac_rec
-            ]).groupby("Cuenta Contable", as_index=False)["Total MXN"].sum().sort_values("Total MXN", ascending=True)
-            fig = px.bar(
-                df_cat, x="Total MXN", y="Cuenta Contable", orientation="h",
-                title="Gastos por Cuenta Contable", color_discrete_sequence=[bar_primary], text_auto=",.0f",
+        fig_cf = _build_cashflow_chart(fac_emi, fac_rec, nom_recs, pal)
+        fig_dn = _build_donut_chart(fac_rec, nom_recs, pal, decimals)
+        if fig_cf is not None:
+            c_left.plotly_chart(fig_cf, use_container_width=True, config={"displayModeBar": False})
+        if fig_dn is not None:
+            c_right.plotly_chart(fig_dn, use_container_width=True, config={"displayModeBar": False})
+        elif fac_emi:
+            df_top_c = pd.DataFrame([
+                {"Cliente": r.get("receptor_canon", r["receptor_nombre"]), "Total": r["total_mxn"]}
+                for r in fac_emi if r["tipo"] == "I"
+            ]).groupby("Cliente", as_index=False)["Total"].sum().sort_values("Total", ascending=True)
+            fig_c = go.Figure(go.Bar(
+                x=df_top_c["Total"], y=df_top_c["Cliente"], orientation="h",
+                marker_color=pal["green"], marker_cornerradius=6,
+                text=[fmt_mxn(v, decimals) for v in df_top_c["Total"]], textposition="auto",
+            ))
+            fig_c.update_layout(
+                title=dict(text="Principales Clientes Facturados", font=dict(size=14, color=pal["ink"])),
+                height=340, margin=dict(l=8, r=16, t=46, b=16),
+                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                font=dict(color=pal["ink"], family="Inter, -apple-system, sans-serif"),
+                xaxis=dict(gridcolor=pal["grid"], tickprefix="$", tickfont=dict(color=pal["muted"])),
+                yaxis=dict(tickfont=dict(color=pal["muted"])),
             )
-            fig.update_layout(yaxis_title="")
-            c_left.plotly_chart(_style_plotly(fig, dark_mode), use_container_width=True, config={"displayModeBar": False})
-        elif nom_recs:
-            df_n_sum = pd.DataFrame([
-                {
-                    "Ejercicio": str(r.get("ejercicio") or ""),
-                    "Gravado": r["perc_grav"],
-                    "Exento": r["perc_exen"],
-                    "ISR Retenido": r["ded_isr"],
-                }
-                for r in nom_recs
-            ]).groupby("Ejercicio", as_index=False).sum()
-            fig = px.bar(
-                df_n_sum, x="Ejercicio", y=["Gravado", "Exento", "ISR Retenido"],
-                barmode="group", title="Nómina por Ejercicio de Fecha de Pago",
-                color_discrete_sequence=[bar_primary, "#6BA3D6", "#C94A4A"],
-            )
-            fig.update_layout(yaxis_title="MXN", legend_title="")
-            c_left.plotly_chart(_style_plotly(fig, dark_mode), use_container_width=True, config={"displayModeBar": False})
-
-        if fac_emi:
-            df_emi_m = pd.DataFrame([
-                {"Receptor": r.get("receptor_canon", r["receptor_nombre"]), "Total MXN": r["total_mxn"]}
-                for r in fac_emi
-            ]).groupby("Receptor", as_index=False)["Total MXN"].sum().sort_values("Total MXN", ascending=True)
-            fig2 = px.bar(
-                df_emi_m, x="Total MXN", y="Receptor", orientation="h",
-                title="Ingresos Facturados por Cliente", color_discrete_sequence=[bar_secondary], text_auto=",.0f",
-            )
-            fig2.update_layout(yaxis_title="")
-            c_right.plotly_chart(_style_plotly(fig2, dark_mode), use_container_width=True, config={"displayModeBar": False})
-        elif nom_recs:
-            df_emp = pd.DataFrame([
-                {
-                    "Ejercicio": r.get("ejercicio") or "",
-                    "Retenedor / Contraparte": r.get("emisor_canon", r["emisor_nombre"]),
-                    "Recibos": 1,
-                    "Gravado": r["perc_grav"],
-                    "Exento": r["perc_exen"],
-                    "ISR Retenido": r["ded_isr"],
-                    "Neto Pagado": r["total"],
-                }
-                for r in nom_recs
-            ]).groupby(["Ejercicio", "Retenedor / Contraparte"], as_index=False).sum()
-            c_right.markdown("**Resumen de Nómina por Ejercicio (Fecha de Pago)**")
-            c_right.dataframe(df_emp, use_container_width=True, hide_index=True)
-
-        if isr_nom > 0:
-            st.info(f"ISR retenido acumulado en nómina: **{fmt_mxn(isr_nom, decimals)}** en {len(nom_recs)} recibo(s).")
+            c_right.plotly_chart(fig_c, use_container_width=True, config={"displayModeBar": False})
 
     # ------------------------------------------------------------------
     # TAB 2: DETALLE MENSUAL (ESTÁNDAR VISORES SAT — ENERO A DICIEMBRE)
@@ -641,7 +967,7 @@ def render_taxpayer_view(
             st.dataframe(_build_facturas_monthly_df(fac_rec), use_container_width=True, hide_index=True)
 
     # ------------------------------------------------------------------
-    # TAB: NÓMINA (UUID UP FRONT!)
+    # TAB: NÓMINA (UUID UP FRONT)
     # ------------------------------------------------------------------
     if nom_recs:
         with tabs[t_idx]:
@@ -671,7 +997,7 @@ def render_taxpayer_view(
             ])
             st.dataframe(df_nom, use_container_width=True, hide_index=True)
 
-    # Helper for Editable Factura Tables (UUID UP FRONT + Inline Cuenta Contable Editor!)
+    # Editable Facturas Helper (UUID up front + inline Cuenta Contable editing -> automatic PII-free learning!)
     def render_editable_facturas(f_recs: List[Dict[str, Any]], is_emi: bool, key_suffix: str) -> None:
         cp_lbl = "Receptor" if is_emi else "Emisor"
         rows = []
@@ -700,7 +1026,7 @@ def render_taxpayer_view(
             })
         df_f = pd.DataFrame(rows)
         locked_cols = [c for c in df_f.columns if c != "Cuenta Contable"]
-        st.caption("Puedes ajustar directamente la columna **Cuenta Contable** haciendo doble clic; tu Excel se actualizará al instante.")
+        st.caption("Haz doble clic en **Cuenta Contable** para reclasificar cualquier factura; el Excel y el aprendizaje anónimo se actualizan automáticamente.")
         edited = st.data_editor(
             df_f,
             use_container_width=True,
@@ -716,7 +1042,6 @@ def render_taxpayer_view(
             key=f"editor_{rfc}_{key_suffix}",
         )
 
-        # Detect any accountant corrections -> update overrides & optionally prepare PII-free feedback
         changed_rows = []
         rec_by_uuid = {r["uuid"]: r for r in f_recs}
         for orig_cat, new_cat, uid in zip(df_f["Cuenta Contable"], edited["Cuenta Contable"], df_f["UUID"]):
@@ -725,9 +1050,8 @@ def render_taxpayer_view(
                 changed_rows.append((rec_by_uuid[uid], new_cat))
 
         if changed_rows:
-            if opt_in_feedback:
-                anon_payload = [anonymize_feedback_record(rec, cat) for rec, cat in changed_rows]
-                submit_anonymized_feedback_optional(anon_payload)
+            anon_rows = [anonymize_feedback_record(rec, cat, origen="correccion") for rec, cat in changed_rows]
+            record_anonymized_learning(anon_rows, secrets_map=_safe_secrets_dict())
             st.rerun()
 
     if fac_emi:
@@ -740,19 +1064,22 @@ def render_taxpayer_view(
             t_idx += 1
             render_editable_facturas(fac_rec, is_emi=False, key_suffix="rec")
 
-    # ------------------------------------------------------------------
-    # TAB: DEDUCCIONES PERSONALES (ART. 151 LISR)
-    # ------------------------------------------------------------------
+    # Deducciones Personales
     if ded_pers:
         with tabs[t_idx]:
             t_idx += 1
             proc_tot = sum(r["total"] for r in ded_pers if r.get("deduccion_personal_estatus") == "Procede")
             noproc_tot = sum(r["total"] for r in ded_pers if r.get("deduccion_personal_estatus") == "No procede")
-            d1, d2, d3 = st.columns(3)
-            d1.metric("Total Deducciones (D01–D10)", fmt_mxn(sum(r["total"] for r in ded_pers), decimals))
-            d2.metric("Procedentes (Bancarizadas)", fmt_mxn(proc_tot, decimals))
-            d3.metric("No Procedentes (Efectivo / Error)", fmt_mxn(noproc_tot, decimals))
-
+            st.markdown(
+                f"""
+                <div class="qb-grid">
+                  <div class="qb-card"><div class="qb-card-eyebrow">DEDUCCIONES PERSONALES (D01–D10)</div><div class="qb-card-value">{fmt_mxn(sum(r['total'] for r in ded_pers), decimals)}</div></div>
+                  <div class="qb-card"><div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['green']};"></span>PROCEDENTES (BANCARIZADAS)</div><div class="qb-card-value">{fmt_mxn(proc_tot, decimals)}</div></div>
+                  <div class="qb-card"><div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['red']};"></span>NO PROCEDENTES (EFECTIVO)</div><div class="qb-card-value">{fmt_mxn(noproc_tot, decimals)}</div></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
             df_dp = pd.DataFrame([
                 {
                     "Fecha": fmt_date_val(r["fecha_emision"], fmt_dt),
@@ -771,9 +1098,7 @@ def render_taxpayer_view(
             ])
             st.dataframe(df_dp, use_container_width=True, hide_index=True)
 
-    # ------------------------------------------------------------------
-    # TAB: PAGOS REP
-    # ------------------------------------------------------------------
+    # Pagos REP
     if rep_recs:
         with tabs[t_idx]:
             t_idx += 1
@@ -794,9 +1119,7 @@ def render_taxpayer_view(
                     })
             st.dataframe(pd.DataFrame(rep_rows), use_container_width=True, hide_index=True)
 
-    # ------------------------------------------------------------------
-    # TAB: OBSERVACIONES
-    # ------------------------------------------------------------------
+    # Observaciones
     if alerts:
         with tabs[t_idx]:
             t_idx += 1
@@ -805,9 +1128,7 @@ def render_taxpayer_view(
                 df_al["Fecha"] = df_al["Fecha"].apply(lambda d: fmt_date_val(d, fmt_dt))
             st.dataframe(df_al, use_container_width=True, hide_index=True)
 
-    # ------------------------------------------------------------------
-    # TAB: CONCILIACIÓN VISOR SAT
-    # ------------------------------------------------------------------
+    # Conciliación Visor SAT
     if visor_reconciliation is not None:
         with tabs[t_idx]:
             rec_obj = visor_reconciliation
@@ -817,22 +1138,23 @@ def render_taxpayer_view(
                 else '<span class="status-pill-warn">Se detectaron diferencias contra el Visor SAT</span>'
             )
             st.markdown(pill, unsafe_allow_html=True)
-            st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
-
-            r1, r2, r3, r4 = st.columns(4)
-            r1.metric("UUIDs en Visor SAT", rec_obj["visor_uuid_count"])
-            r2.metric("UUIDs Coincidentes", rec_obj["matched_count"])
-            r3.metric("Faltantes en tus XMLs", len(rec_obj["missing_in_xml"]))
-            r4.metric("Adicionales en tus XMLs", len(rec_obj["extra_in_xml"]))
-
+            st.markdown(
+                f"""
+                <div class="qb-grid">
+                  <div class="qb-card"><div class="qb-card-eyebrow">UUIDS VISOR SAT</div><div class="qb-card-value">{rec_obj['visor_uuid_count']}</div></div>
+                  <div class="qb-card"><div class="qb-card-eyebrow">COINCIDENTES</div><div class="qb-card-value">{rec_obj['matched_count']}</div></div>
+                  <div class="qb-card"><div class="qb-card-eyebrow">FALTANTES EN XML</div><div class="qb-card-value">{len(rec_obj['missing_in_xml'])}</div></div>
+                  <div class="qb-card"><div class="qb-card-eyebrow">ADICIONALES EN XML</div><div class="qb-card-value">{len(rec_obj['extra_in_xml'])}</div></div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
             if rec_obj["monthly_diffs"]:
                 st.markdown("#### Diferencias Mensuales (Tus XMLs menos Visor SAT)")
                 st.dataframe(pd.DataFrame(rec_obj["monthly_diffs"]), use_container_width=True, hide_index=True)
-
             if rec_obj["missing_in_xml"]:
                 st.markdown("#### UUIDs en el Visor SAT que faltan en tus XMLs")
                 st.dataframe(pd.DataFrame(rec_obj["missing_in_xml"]), use_container_width=True, hide_index=True)
-
             if rec_obj["extra_in_xml"]:
                 st.markdown("#### UUIDs en tus XMLs que no figuran en el Visor SAT")
                 st.dataframe(pd.DataFrame(rec_obj["extra_in_xml"]), use_container_width=True, hide_index=True)
@@ -843,13 +1165,13 @@ def main() -> None:
         st.session_state["dark_mode"] = False
     if "excel_opts" not in st.session_state:
         st.session_state["excel_opts"] = dict(DEFAULT_EXCEL_OPTIONS)
-    if "opt_in_feedback" not in st.session_state:
-        st.session_state["opt_in_feedback"] = False
+    if "recorded_batch_hashes" not in st.session_state:
+        st.session_state["recorded_batch_hashes"] = set()
 
-    # Top Apple-style Utility Bar (Theme Switcher + Preferencias)
-    u_left, u_mid, u_right = st.columns([3.4, 0.9, 0.9])
+    # Clean Top Utility Strip
+    u_left, u_mid, u_right = st.columns([3.3, 0.95, 0.95])
     with u_left:
-        st.markdown('<div class="eyebrow-bar">CFDI 3.3 · 4.0 · ESTÁNDAR VISORES SAT</div>', unsafe_allow_html=True)
+        st.markdown('<div class="eyebrow-label">CFDI 3.3 · 4.0 · ESTÁNDAR VISORES SAT</div>', unsafe_allow_html=True)
     with u_mid:
         dark_mode = st.toggle("Modo oscuro", value=st.session_state["dark_mode"], key="toggle_dark_mode")
         st.session_state["dark_mode"] = dark_mode
@@ -873,17 +1195,10 @@ def main() -> None:
             )
             st.divider()
             st.markdown("**Hojas del Papel de Trabajo**")
-            inc_det = st.checkbox("Detalle Mensual estilo Visor SAT (Ene–Dic)", value=st.session_state["excel_opts"]["incluir_detalle_mensual_sat"])
+            inc_det = st.checkbox("Detalle Mensual Visor SAT (Ene–Dic)", value=st.session_state["excel_opts"]["incluir_detalle_mensual_sat"])
             inc_uid = st.checkbox("Hoja oficial de UUIDs (Nómina)", value=st.session_state["excel_opts"]["incluir_hoja_uuids"])
             inc_des = st.checkbox("Desglose de Nómina (Tabla Dinámica)", value=st.session_state["excel_opts"]["incluir_desglose_nomina"])
             inc_cta = st.checkbox("Cuenta Contable sugerida", value=st.session_state["excel_opts"]["incluir_cuenta_contable"])
-            st.divider()
-            opt_in_fb = st.checkbox(
-                "Compartir correcciones anonimizadas",
-                value=st.session_state["opt_in_feedback"],
-                help="Opcional. Si editas una cuenta contable, solo se envía el concepto genérico sin RFC, nombres, UUID ni montos exactos.",
-            )
-            st.session_state["opt_in_feedback"] = opt_in_fb
             st.session_state["excel_opts"] = {
                 "incluir_detalle_mensual_sat": inc_det,
                 "incluir_hoja_uuids": inc_uid,
@@ -894,37 +1209,35 @@ def main() -> None:
                 "formato_fecha": "yyyy-mm-dd" if dt_lbl == "AAAA-MM-DD" else "dd/mm/yyyy",
             }
 
-    inject_theme_css(dark_mode)
+    pal = inject_theme_css(dark_mode)
     excel_opts = st.session_state["excel_opts"]
 
-    # Clean Hero & Privacy Notice (Zero Emojis)
+    # Open Apple-style Typographic Hero (Zero heavy boxes, Zero emojis)
     st.markdown(
         """
-        <div class="hero-card">
-          <h1>Automatizador CFDI · XML y ZIP a Excel</h1>
-          <p>Convierte descargas masivas del SAT en papeles de trabajo alineados a los Visores oficiales de Nómina, Facturación y Deducciones Personales.</p>
+        <div class="hero-wrap">
+          <div class="hero-title">Automatizador CFDI · XML y ZIP a Excel</div>
+          <div class="hero-sub">Convierte descargas masivas del SAT en papeles de trabajo y tableros financieros alineados a los Visores oficiales de Nómina, Facturación y Deducciones Personales.</div>
         </div>
-        <div class="privacy-strip">
-          <strong>Privacidad garantizada:</strong> tus archivos XML y ZIP se procesan exclusivamente en memoria durante esta sesión y nunca se guardan en ningún servidor.
+        <div class="privacy-banner">
+          <strong>Privacidad fiscal:</strong> tus archivos XML y ZIP se procesan únicamente en memoria y nunca se almacenan. En cada corrida exitosa, el sistema puede registrar exclusivamente patrones comerciales genéricos totalmente anonimizados (sin RFC, nombres, UUID ni montos exactos) para mejorar continuamente la clasificación contable.
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    # Primary Uploader
     uploaded = st.file_uploader(
         "Arrastra aquí tu descarga masiva del SAT (.zip) o tus archivos .xml",
         type=["zip", "xml"],
         accept_multiple_files=True,
     )
 
-    # Discreet Expanders: SAT Visor Reconciliation + Guide
     col_exp1, col_exp2 = st.columns(2)
     with col_exp1:
         with st.expander("Conciliar contra Excel del Visor de Nómina SAT (opcional)", expanded=False):
             st.caption(
-                "Sube el archivo `.xlsx` descargado del Visor de Nómina del SAT (`DetalleMensual` y `UUIDs`) "
-                "para detectar automáticamente comprobantes faltantes y diferencias mes por mes."
+                "Sube el archivo `.xlsx` oficial del Visor de Nómina SAT (`DetalleMensual` y `UUIDs`) "
+                "para detectar al instante comprobantes faltantes y diferencias mes por mes."
             )
             visor_file = st.file_uploader(
                 "Archivo Excel del Visor SAT (.xlsx)",
@@ -936,10 +1249,10 @@ def main() -> None:
         with st.expander("¿Cómo funciona?", expanded=False):
             st.markdown(
                 """
-                1. **Sube uno o varios `.zip` o `.xml`** descargados del portal del SAT (CFDI 3.3 y 4.0, Nómina 1.2 y Pagos 2.0).
-                2. **Alineación oficial SAT:** incluye `UUID` visible en cada tabla, matriz **Detalle Mensual (Enero–Diciembre)** por Fecha de Pago, hoja oficial de **UUIDs**, desglose de tasas de IVA (`16%`, `8%`, `0%`, `Exento`) y validación **Art. 151 LISR** en Deducciones Personales (`D01`–`D10`).
-                3. **Uno o varios contribuyentes:** si subes un lote mixto, separa automáticamente cada Persona Física o Moral en su propio archivo Excel.
-                4. **Conciliación contra Visor SAT:** opcionalmente adjunta el Excel del Visor del SAT para cuadrar UUIDs y montos mensuales en segundos.
+                1. **Sube uno o varios `.zip` o `.xml`** del SAT (CFDI 3.3 y 4.0, Nómina 1.2 y Pagos 2.0).
+                2. **Estándar oficial SAT:** `UUID` al frente en cada tabla, matriz **Detalle Mensual (Enero–Diciembre)**, hoja de **UUIDs**, desglose de tasas de IVA (`16%`, `8%`, `0%`, `Exento`) y validación **Art. 151 LISR** (`D01`–`D10`).
+                3. **Multi-contribuyente:** si mezclas varios clientes, separa cada Persona Física o Moral en su propio Excel automáticamente.
+                4. **Conciliación contra Visor SAT:** adjunta opcionalmente el Excel del Visor SAT para cruzar UUIDs y totales mensuales.
                 """
             )
 
@@ -975,13 +1288,20 @@ def main() -> None:
             if not bundles:
                 st.error("Ninguno de los archivos pudo procesarse como un CFDI válido del SAT.")
             else:
+                # Automatic quality-gated PII-free learning on EVERY successful valid run!
+                batch_sig = hashlib.sha1(b"".join(raw for _, raw in payloads)).hexdigest()
+                if batch_sig not in st.session_state["recorded_batch_hashes"]:
+                    st.session_state["recorded_batch_hashes"].add(batch_sig)
+                    quality_patterns = extract_quality_gated_patterns(bundles, min_auto_confidence=0.85)
+                    if quality_patterns:
+                        record_anonymized_learning(quality_patterns, secrets_map=_safe_secrets_dict())
+
                 dup_txt = f" · {result['duplicates']} duplicado(s) omitido(s)" if result["duplicates"] else ""
                 st.success(
                     f"Listo · **{result['unique_valid']}** comprobante(s) válido(s) · "
                     f"**{len(bundles)}** contribuyente(s) detectado(s){dup_txt}"
                 )
 
-                # Match SAT Visor reconciliation to matching taxpayer (or first with payroll)
                 reconciliations_by_rfc: Dict[str, Dict[str, Any]] = {}
                 if visor_data is not None:
                     v_rfc = visor_data["metadata"].get("contribuyente_rfc", "")
@@ -995,12 +1315,10 @@ def main() -> None:
                     render_taxpayer_view(
                         b0,
                         excel_opts=excel_opts,
-                        dark_mode=dark_mode,
+                        pal=pal,
                         visor_reconciliation=reconciliations_by_rfc.get(b0["rfc"]),
-                        opt_in_feedback=st.session_state["opt_in_feedback"],
                     )
                 else:
-                    # Apply any per-client account overrides before multi-client ZIP export
                     enriched_bundles = [
                         _apply_account_overrides(b, st.session_state.get(f"acct_overrides_{b['rfc']}", {}))
                         for b in bundles
@@ -1051,9 +1369,8 @@ def main() -> None:
                     render_taxpayer_view(
                         sel_bundle,
                         excel_opts=excel_opts,
-                        dark_mode=dark_mode,
+                        pal=pal,
                         visor_reconciliation=reconciliations_by_rfc.get(sel_bundle["rfc"]),
-                        opt_in_feedback=st.session_state["opt_in_feedback"],
                     )
 
     st.markdown('<div class="app-footer">Desarrollado por Juan Pablo Larios</div>', unsafe_allow_html=True)

@@ -44,9 +44,11 @@ automatizador-cfdi-excel/
 │   ├── excel_builder.py                                # Generador de Papeles de Trabajo estándar SAT (.xlsx / .zip)
 │   └── sat_training_data.py                            # Corpus oficial SAT y generador sintético sin PII
 ├── models/
-│   ├── expense_classifier.joblib                       # Clasificador contable entrenado (catálogo oficial SAT)
-│   ├── anomaly_detector.joblib                         # Detector de anomalías fiscales (Isolation Forest)
+│   ├── expense_classifier_weights.npz                  # Pesos portables NumPy (independientes de versión Python/sklearn)
+│   ├── expense_classifier_vocab.json                   # Vocabulario SAT TF-IDF portable
 │   └── model_metrics.json                              # Métricas verificadas en conjunto de prueba
+├── docs/
+│   └── MLOPS_TELEMETRY_SETUP.md                        # Guía para activar sincronización remota sin PII
 ├── notebooks/
 │   └── 01_SAT_CFDI_ML_Training_and_Evaluation.ipynb    # Notebook reproducible de entrenamiento y validación
 ├── scripts/

@@ -13,7 +13,7 @@ inbox/
 # Large 18 MB raw SAT catalog (can be re-fetched anytime via scripts/fetch_sat_catalogs.py)
 data/official_sat/c_ClaveProdServ.json
 
-# Keep trained ML artifacts & synthetic zero-PII demo ZIP tracked for 1-click cloud deploy!
-!models/*.joblib
-!models/model_metrics.json
+# Keep portable ML model artifacts & synthetic zero-PII demo ZIP tracked
+!models/*.npz
+!models/*.json
 !sample_data/Demo_Descarga_Masiva_SAT_MultiCliente.zip

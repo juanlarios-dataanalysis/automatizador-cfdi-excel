@@ -1,16 +1,10 @@
 """
-Autonomous Champion/Challenger ML Retraining Pipeline with Strict Quality Gates.
+Autonomous Champion/Challenger ML Retraining Pipeline (Portable v2.1 Format).
 
-Can be executed locally, from Jupyter, or automatically via GitHub Actions:
-  1. Loads the full 52,514-entry official SAT `c_ClaveProdServ` catalog +
-     Mexican commercial invoice phrasing + any validated PII-free feedback rows.
-  2. Trains and evaluates candidate models on a strict 80/20 stratified holdout.
-  3. Applies Champion/Challenger Quality Gates:
-     - Minimum floor: Accuracy >= 0.93 and Macro-F1 >= 0.92.
-     - No silent regression: candidate must meet or exceed current production metrics
-       (within 0.002 tolerance unless `--force` is passed).
-  4. Only promotes and writes `models/*.joblib` and `models/model_metrics.json`
-     when all quality gates pass.
+Trains the Word+Char TF-IDF + Calibrated LinearSVC classifier on official SAT
+catalogs + validated PII-free anonymized patterns, applies strict Champion /
+Challenger quality gates, and exports pure portable NumPy (.npz) + JSON weights
+(zero pickle dependency across Python/scikit-learn versions).
 """
 
 from __future__ import annotations
@@ -23,17 +17,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict
 
-import joblib
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.ml_engine import MODELS_DIR, build_classifier_text, train_and_evaluate_candidate
-from src.privacy_anonymizer import load_local_anonymized_feedback
+from src.ml_engine import (
+    MODELS_DIR,
+    PortableExpenseClassifier,
+    build_classifier_text,
+    export_portable_classifier,
+    train_and_evaluate_candidate,
+)
+from src.privacy_anonymizer import FEEDBACK_LOCAL_PATH, load_local_anonymized_feedback
 from src.sat_training_data import build_anomaly_training_data, build_nlp_training_corpus
-
-FEEDBACK_FILE = PROJECT_ROOT / "data" / "anonymized_feedback.jsonl"
 
 MIN_ACCURACY = 0.93
 MIN_MACRO_F1 = 0.92
@@ -44,8 +40,7 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
     t0 = time.perf_counter()
     texts, labels = build_nlp_training_corpus(max_per_class_from_sat=max_per_class, seed=42)
 
-    # Incorporate validated PII-free accountant corrections (upsampled for rapid adaptation)
-    fb_rows = load_local_anonymized_feedback(FEEDBACK_FILE)
+    fb_rows = load_local_anonymized_feedback(FEEDBACK_LOCAL_PATH)
     for row in fb_rows:
         feat_txt = build_classifier_text(
             clave_prod_serv=row.get("clave_prod_serv", ""),
@@ -54,7 +49,9 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
             tasa_iva=row.get("tasa_iva", ""),
             tiene_retenciones=(row.get("tiene_retenciones") == "SI"),
         )
-        for _ in range(5):
+        # Weight accountant corrections higher than auto-validated patterns
+        weight = 5 if row.get("origen") == "correccion" else 2
+        for _ in range(weight):
             texts.append(feat_txt)
             labels.append(row["cuenta_contable"])
 
@@ -62,7 +59,7 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
         n_normal=10000, n_eval_anomalies=500, seed=42
     )
 
-    cand_pipe, cand_anom, cand_metrics = train_and_evaluate_candidate(
+    cand_pipe, _, cand_metrics = train_and_evaluate_candidate(
         texts=texts,
         labels=labels,
         normal_feature_matrix=X_train_norm,
@@ -71,11 +68,11 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
     )
     cand_metrics["trained_at_utc"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     cand_metrics["anonymized_feedback_rows"] = len(fb_rows)
+    cand_metrics["model_format"] = "portable-npz-json-v2.1"
 
     cand_acc = cand_metrics["expense_classifier"]["accuracy"]
     cand_f1 = cand_metrics["expense_classifier"]["macro_f1"]
 
-    # Champion comparison
     champ_metrics_path = MODELS_DIR / "model_metrics.json"
     champ_acc = 0.0
     champ_f1 = 0.0
@@ -92,9 +89,19 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
     promote = force or (passed_floor and passed_vs_champion)
 
     if promote:
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        joblib.dump(cand_pipe, MODELS_DIR / "expense_classifier.joblib", compress=3)
-        joblib.dump(cand_anom, MODELS_DIR / "anomaly_detector.joblib", compress=3)
+        export_portable_classifier(cand_pipe, MODELS_DIR)
+        # Remove obsolete pickle artifacts so no stale binary pickles remain in repo
+        for old_pkl in ("expense_classifier.joblib", "anomaly_detector.joblib"):
+            p_old = MODELS_DIR / old_pkl
+            if p_old.exists():
+                p_old.unlink()
+        # Sanity-verify portable inference loads cleanly immediately after export
+        p_clf = PortableExpenseClassifier(
+            MODELS_DIR / "expense_classifier_weights.npz",
+            MODELS_DIR / "expense_classifier_vocab.json",
+        )
+        cat_chk, conf_chk = p_clf.predict_one("USO_D01 honorarios medicos cirugia catarata")
+        assert cat_chk == "Salud y Honorarios Médicos" and conf_chk >= 0.70, f"Sanity check failed: {cat_chk} ({conf_chk})"
         champ_metrics_path.write_text(json.dumps(cand_metrics, indent=2, ensure_ascii=False), encoding="utf-8")
 
     elapsed = round(time.perf_counter() - t0, 2)
@@ -112,9 +119,9 @@ def run_retraining(force: bool = False, max_per_class: int = 8000) -> Dict[str, 
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Champion/Challenger SAT CFDI ML Retraining Pipeline")
-    parser.add_argument("--force", action="store_true", help="Promote candidate even if champion had slightly higher score")
-    parser.add_argument("--max-per-class", type=int, default=8000, help="Max official SAT catalog entries per category")
+    parser = argparse.ArgumentParser(description="Champion/Challenger Portable SAT CFDI ML Retraining Pipeline")
+    parser.add_argument("--force", action="store_true", help="Promote candidate regardless of champion score")
+    parser.add_argument("--max-per-class", type=int, default=8000, help="Max SAT catalog entries per category")
     args = parser.parse_args()
 
     summary = run_retraining(force=args.force, max_per_class=args.max_per_class)
