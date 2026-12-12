@@ -1,0 +1,462 @@
+[
+  {
+    "id": "001",
+    "descripcion": "Seguridad social"
+  },
+  {
+    "id": "002",
+    "descripcion": "ISR"
+  },
+  {
+    "id": "003",
+    "descripcion": "Aportaciones a retiro, cesantía en edad avanzada y vejez."
+  },
+  {
+    "id": "004",
+    "descripcion": "Otros"
+  },
+  {
+    "id": "005",
+    "descripcion": "Aportaciones a Fondo de vivienda"
+  },
+  {
+    "id": "006",
+    "descripcion": "Descuento por incapacidad"
+  },
+  {
+    "id": "007",
+    "descripcion": "Pensión alimenticia"
+  },
+  {
+    "id": "008",
+    "descripcion": "Renta"
+  },
+  {
+    "id": "009",
+    "descripcion": "Préstamos provenientes del Fondo Nacional de la Vivienda para los Trabajadores"
+  },
+  {
+    "id": "010",
+    "descripcion": "Pago por crédito de vivienda"
+  },
+  {
+    "id": "011",
+    "descripcion": "Pago de abonos INFONACOT"
+  },
+  {
+    "id": "012",
+    "descripcion": "Anticipo de salarios"
+  },
+  {
+    "id": "013",
+    "descripcion": "Pagos hechos con exceso al trabajador"
+  },
+  {
+    "id": "014",
+    "descripcion": "Errores"
+  },
+  {
+    "id": "015",
+    "descripcion": "Pérdidas"
+  },
+  {
+    "id": "016",
+    "descripcion": "Averías"
+  },
+  {
+    "id": "017",
+    "descripcion": "Adquisición de artículos producidos por la empresa o establecimiento"
+  },
+  {
+    "id": "018",
+    "descripcion": "Cuotas para la constitución y fomento de sociedades cooperativas y de cajas de ahorro"
+  },
+  {
+    "id": "019",
+    "descripcion": "Cuotas sindicales"
+  },
+  {
+    "id": "020",
+    "descripcion": "Ausencia (Ausentismo)"
+  },
+  {
+    "id": "021",
+    "descripcion": "Cuotas obrero patronales"
+  },
+  {
+    "id": "022",
+    "descripcion": "Impuestos Locales"
+  },
+  {
+    "id": "023",
+    "descripcion": "Aportaciones voluntarias"
+  },
+  {
+    "id": "024",
+    "descripcion": "Ajuste en Gratificación Anual (Aguinaldo) Exento"
+  },
+  {
+    "id": "025",
+    "descripcion": "Ajuste en Gratificación Anual (Aguinaldo) Gravado"
+  },
+  {
+    "id": "026",
+    "descripcion": "Ajuste en Participación de los Trabajadores en las Utilidades PTU Exento"
+  },
+  {
+    "id": "027",
+    "descripcion": "Ajuste en Participación de los Trabajadores en las Utilidades PTU Gravado"
+  },
+  {
+    "id": "028",
+    "descripcion": "Ajuste en Reembolso de Gastos Médicos Dentales y Hospitalarios Exento"
+  },
+  {
+    "id": "029",
+    "descripcion": "Ajuste en Fondo de ahorro Exento"
+  },
+  {
+    "id": "030",
+    "descripcion": "Ajuste en Caja de ahorro Exento"
+  },
+  {
+    "id": "031",
+    "descripcion": "Ajuste en Contribuciones a Cargo del Trabajador Pagadas por el Patrón Exento"
+  },
+  {
+    "id": "032",
+    "descripcion": "Ajuste en Premios por puntualidad Gravado"
+  },
+  {
+    "id": "033",
+    "descripcion": "Ajuste en Prima de Seguro de vida Exento"
+  },
+  {
+    "id": "034",
+    "descripcion": "Ajuste en Seguro de Gastos Médicos Mayores Exento"
+  },
+  {
+    "id": "035",
+    "descripcion": "Ajuste en Cuotas Sindicales Pagadas por el Patrón Gravado"
+  },
+  {
+    "id": "036",
+    "descripcion": "Ajuste en Subsidios por incapacidad Exento"
+  },
+  {
+    "id": "037",
+    "descripcion": "Ajuste en Becas para trabajadores y/o hijos Exento"
+  },
+  {
+    "id": "038",
+    "descripcion": "Ajuste en Horas extra Exento"
+  },
+  {
+    "id": "039",
+    "descripcion": "Ajuste en Horas extra Gravado"
+  },
+  {
+    "id": "040",
+    "descripcion": "Ajuste en Prima dominical Exento"
+  },
+  {
+    "id": "041",
+    "descripcion": "Ajuste en Prima dominical Gravado"
+  },
+  {
+    "id": "042",
+    "descripcion": "Ajuste en Prima vacacional Exento"
+  },
+  {
+    "id": "043",
+    "descripcion": "Ajuste en Prima vacacional Gravado"
+  },
+  {
+    "id": "044",
+    "descripcion": "Ajuste en Prima por antigüedad Exento"
+  },
+  {
+    "id": "045",
+    "descripcion": "Ajuste en Prima por antigüedad Gravado"
+  },
+  {
+    "id": "046",
+    "descripcion": "Ajuste en Pagos por separación Exento"
+  },
+  {
+    "id": "047",
+    "descripcion": "Ajuste en Pagos por separación Gravado"
+  },
+  {
+    "id": "048",
+    "descripcion": "Ajuste en Seguro de retiro Exento"
+  },
+  {
+    "id": "049",
+    "descripcion": "Ajuste en Indemnizaciones Exento"
+  },
+  {
+    "id": "050",
+    "descripcion": "Ajuste en Indemnizaciones Gravado"
+  },
+  {
+    "id": "051",
+    "descripcion": "Ajuste en Reembolso por funeral Exento"
+  },
+  {
+    "id": "052",
+    "descripcion": "Ajuste en Cuotas de seguridad social pagadas por el patrón Exento"
+  },
+  {
+    "id": "053",
+    "descripcion": "Ajuste en Comisiones Gravado"
+  },
+  {
+    "id": "054",
+    "descripcion": "Ajuste en Vales de despensa Exento"
+  },
+  {
+    "id": "055",
+    "descripcion": "Ajuste en Vales de restaurante Exento"
+  },
+  {
+    "id": "056",
+    "descripcion": "Ajuste en Vales de gasolina Exento"
+  },
+  {
+    "id": "057",
+    "descripcion": "Ajuste en Vales de ropa Exento"
+  },
+  {
+    "id": "058",
+    "descripcion": "Ajuste en Ayuda para renta Exento"
+  },
+  {
+    "id": "059",
+    "descripcion": "Ajuste en Ayuda para artículos escolares Exento"
+  },
+  {
+    "id": "060",
+    "descripcion": "Ajuste en Ayuda para anteojos Exento"
+  },
+  {
+    "id": "061",
+    "descripcion": "Ajuste en Ayuda para transporte Exento"
+  },
+  {
+    "id": "062",
+    "descripcion": "Ajuste en Ayuda para gastos de funeral Exento"
+  },
+  {
+    "id": "063",
+    "descripcion": "Ajuste en Otros ingresos por salarios Exento"
+  },
+  {
+    "id": "064",
+    "descripcion": "Ajuste en Otros ingresos por salarios Gravado"
+  },
+  {
+    "id": "065",
+    "descripcion": "Ajuste en Jubilaciones, pensiones o haberes de retiro en una sola exhibición Exento"
+  },
+  {
+    "id": "066",
+    "descripcion": "Ajuste en Jubilaciones, pensiones o haberes de retiro en una sola exhibición Gravado"
+  },
+  {
+    "id": "067",
+    "descripcion": "Ajuste en Pagos por separación Acumulable"
+  },
+  {
+    "id": "068",
+    "descripcion": "Ajuste en Pagos por separación No acumulable"
+  },
+  {
+    "id": "069",
+    "descripcion": "Ajuste en Jubilaciones, pensiones o haberes de retiro en parcialidades Exento"
+  },
+  {
+    "id": "070",
+    "descripcion": "Ajuste en Jubilaciones, pensiones o haberes de retiro en parcialidades Gravado"
+  },
+  {
+    "id": "071",
+    "descripcion": "Ajuste en Subsidio para el empleo (efectivamente entregado al trabajador)"
+  },
+  {
+    "id": "072",
+    "descripcion": "Ajuste en Ingresos en acciones o títulos valor que representan bienes Exento"
+  },
+  {
+    "id": "073",
+    "descripcion": "Ajuste en Ingresos en acciones o títulos valor que representan bienes Gravado"
+  },
+  {
+    "id": "074",
+    "descripcion": "Ajuste en Alimentación Exento"
+  },
+  {
+    "id": "075",
+    "descripcion": "Ajuste en Alimentación Gravado"
+  },
+  {
+    "id": "076",
+    "descripcion": "Ajuste en Habitación Exento"
+  },
+  {
+    "id": "077",
+    "descripcion": "Ajuste en Habitación Gravado"
+  },
+  {
+    "id": "078",
+    "descripcion": "Ajuste en Premios por asistencia"
+  },
+  {
+    "id": "079",
+    "descripcion": "Ajuste en Pagos distintos a los listados y que no deben considerarse como ingreso por sueldos, salarios o ingresos asimilados."
+  },
+  {
+    "id": "080",
+    "descripcion": "Ajuste en Viáticos gravados"
+  },
+  {
+    "id": "081",
+    "descripcion": "Ajuste en Viáticos (entregados al trabajador)"
+  },
+  {
+    "id": "082",
+    "descripcion": "Ajuste en Fondo de ahorro Gravado"
+  },
+  {
+    "id": "083",
+    "descripcion": "Ajuste en Caja de ahorro Gravado"
+  },
+  {
+    "id": "084",
+    "descripcion": "Ajuste en Prima de Seguro de vida Gravado"
+  },
+  {
+    "id": "085",
+    "descripcion": "Ajuste en Seguro de Gastos Médicos Mayores Gravado"
+  },
+  {
+    "id": "086",
+    "descripcion": "Ajuste en Subsidios por incapacidad Gravado"
+  },
+  {
+    "id": "087",
+    "descripcion": "Ajuste en Becas para trabajadores y/o hijos Gravado"
+  },
+  {
+    "id": "088",
+    "descripcion": "Ajuste en Seguro de retiro Gravado"
+  },
+  {
+    "id": "089",
+    "descripcion": "Ajuste en Vales de despensa Gravado"
+  },
+  {
+    "id": "090",
+    "descripcion": "Ajuste en Vales de restaurante Gravado"
+  },
+  {
+    "id": "091",
+    "descripcion": "Ajuste en Vales de gasolina Gravado"
+  },
+  {
+    "id": "092",
+    "descripcion": "Ajuste en Vales de ropa Gravado"
+  },
+  {
+    "id": "093",
+    "descripcion": "Ajuste en Ayuda para renta Gravado"
+  },
+  {
+    "id": "094",
+    "descripcion": "Ajuste en Ayuda para artículos escolares Gravado"
+  },
+  {
+    "id": "095",
+    "descripcion": "Ajuste en Ayuda para anteojos Gravado"
+  },
+  {
+    "id": "096",
+    "descripcion": "Ajuste en Ayuda para transporte Gravado"
+  },
+  {
+    "id": "097",
+    "descripcion": "Ajuste en Ayuda para gastos de funeral Gravado"
+  },
+  {
+    "id": "098",
+    "descripcion": "Ajuste a ingresos asimilados a salarios gravados"
+  },
+  {
+    "id": "099",
+    "descripcion": "Ajuste a ingresos por sueldos y salarios gravados"
+  },
+  {
+    "id": "100",
+    "descripcion": "Ajuste en Viáticos exentos"
+  },
+  {
+    "id": "101",
+    "descripcion": "ISR Retenido de ejercicio anterior"
+  },
+  {
+    "id": "102",
+    "descripcion": "Ajuste a pagos por gratificaciones, primas, compensaciones, recompensas u otros a extrabajadores derivados de jubilación en parcialidades, gravados"
+  },
+  {
+    "id": "103",
+    "descripcion": "Ajuste a pagos que se realicen a extrabajadores que obtengan una jubilación en parcialidades derivados de la ejecución de una resolución judicial o de un laudo gravados"
+  },
+  {
+    "id": "104",
+    "descripcion": "Ajuste a pagos que se realicen a extrabajadores que obtengan una jubilación en parcialidades derivados de la ejecución de una resolución judicial o de un laudo exentos"
+  },
+  {
+    "id": "105",
+    "descripcion": "Ajuste a pagos que se realicen a extrabajadores que obtengan una jubilación en una sola exhibición derivados de la ejecución de una resolución judicial o de un laudo gravados"
+  },
+  {
+    "id": "106",
+    "descripcion": "Ajuste a pagos que se realicen a extrabajadores que obtengan una jubilación en una sola exhibición derivados de la ejecución de una resolución judicial o de un laudo exentos"
+  },
+  {
+    "id": "107",
+    "descripcion": "Ajuste al Subsidio Causado"
+  },
+  {
+    "id": "108",
+    "descripcion": "Ajuste a días de descanso laborados gravados"
+  },
+  {
+    "id": "109",
+    "descripcion": "Ajuste a días de descanso laborados exentos"
+  },
+  {
+    "id": "110",
+    "descripcion": "Ajuste a días de descanso obligatorios laborados gravados"
+  },
+  {
+    "id": "111",
+    "descripcion": "Ajuste a días de descanso obligatorios laborados exentos"
+  },
+  {
+    "id": "112",
+    "descripcion": "Ajuste previsión social Art 93 fracciones VIII y IX LISR gravados"
+  },
+  {
+    "id": "113",
+    "descripcion": "Ajuste previsión social Art 93 fracciones VIII y IX LISR exentos"
+  },
+  {
+    "id": "114",
+    "descripcion": "Ajuste a premios por concursos científicos, artísticos, literarios u otorgados por la federación Art 93 fracción XXIV LISR gravados"
+  },
+  {
+    "id": "115",
+    "descripcion": "Ajuste a premios por concursos científicos, artísticos, literarios u otorgados por la federación Art 93 fracción XXIV LISR exentos"
+  }
+]

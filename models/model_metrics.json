@@ -1,33 +1,35 @@
 {
   "expense_classifier": {
-    "train_samples_total": 25042,
-    "eval_test_samples": 5009,
+    "train_samples_total": 45229,
+    "eval_test_samples": 9046,
     "num_classes": 14,
-    "accuracy": 0.9375,
-    "macro_f1": 0.9246,
-    "weighted_f1": 0.9373,
+    "accuracy": 0.9595,
+    "macro_f1": 0.9339,
+    "weighted_f1": 0.9593,
     "per_class_f1": {
-      "Alimentos y Bebidas": 0.9897,
-      "Combustibles y Lubricantes": 0.9439,
-      "Educación y Capacitación": 0.95,
-      "Mantenimiento, Construcción e Inmuebles": 0.9196,
-      "Mercancías, Insumos y Equipo": 0.9425,
-      "Papelería y Gastos de Oficina": 0.915,
-      "Publicidad y Mercadotecnia": 0.929,
-      "Salud y Honorarios Médicos": 0.9526,
-      "Servicios Financieros y Seguros": 0.88,
-      "Servicios Profesionales y Consultoría": 0.8812,
-      "Servicios Públicos (Luz, Agua, Gas)": 0.8994,
-      "Tecnología, Software y Telecomunicaciones": 0.9275,
-      "Transporte, Fletes y Logística": 0.9167,
-      "Viáticos, Hospedaje y Restaurantes": 0.8974
+      "Alimentos y Bebidas": 0.9954,
+      "Combustibles y Lubricantes": 0.9311,
+      "Educación y Capacitación": 1.0,
+      "Mantenimiento, Construcción e Inmuebles": 0.9449,
+      "Mercancías, Insumos y Equipo": 0.9592,
+      "Papelería y Gastos de Oficina": 0.9218,
+      "Publicidad y Mercadotecnia": 0.9231,
+      "Salud y Honorarios Médicos": 0.9728,
+      "Servicios Financieros y Seguros": 0.9136,
+      "Servicios Profesionales y Consultoría": 0.9026,
+      "Servicios Públicos (Luz, Agua, Gas)": 0.8571,
+      "Tecnología, Software y Telecomunicaciones": 0.9238,
+      "Transporte, Fletes y Logística": 0.9253,
+      "Viáticos, Hospedaje y Restaurantes": 0.9041
     }
   },
   "anomaly_detector": {
-    "trained_samples": 8000,
-    "eval_samples": 1200,
-    "precision": 0.8776,
-    "recall": 0.735,
-    "f1": 0.8
-  }
+    "trained_samples": 10000,
+    "eval_samples": 1500,
+    "precision": 0.9017,
+    "recall": 0.752,
+    "f1": 0.8201
+  },
+  "trained_at_utc": "2026-12-12T01:30:15Z",
+  "anonymized_feedback_rows": 0
 }

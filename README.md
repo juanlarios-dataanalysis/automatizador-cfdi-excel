@@ -1,74 +1,77 @@
-# Automatizador CFDI — XML y ZIP a Excel
+# Automatizador CFDI · XML y ZIP a Excel
 
-A standalone Python + Machine Learning web application for Mexican accountants (*Contadores Públicos*) and finance teams that turns **SAT *Descarga Masiva* `.zip` / `.xml` files** (CFDI 3.3 & 4.0, Nómina 1.2, Pagos 2.0 / REP) into clean, formula-driven **Excel workpapers (*Papeles de Trabajo Contables*)** in under a second.
+Aplicación web independiente en Python para convertir archivos XML y descargas masivas (`.zip`) del **SAT en México** (**CFDI 3.3 y 4.0**, **Nómina 1.2** y **Complementos de Pago REP 1.0/2.0**) en **Papeles de Trabajo Contables en Excel** alineados a los estándares oficiales de los **4 Visores del SAT**.
 
----
-
-## Key Capabilities
-
-1. **Automatic Multi-Taxpayer Splitting (*Personas Físicas* & *Personas Morales*):**
-   - Upload a single client's SAT download → generates **1 clean Excel** (`Papel_de_Trabajo_<RFC>_<Nombre>.xlsx`).
-   - Upload a mixed `.zip` containing multiple clients → automatically separates each taxpayer entity using a deterministic weighted hitting-set algorithm over the `Emisor ↔ Receptor` graph, splits **Emitidos** vs. **Recibidos**, and outputs **1 Excel per client + `00_Indice_General_Despacho.xlsx`** packaged in a `.zip`.
-2. **100% Deterministic SAT Anexo 20 Financial Math:**
-   - Exact CFDI 3.3 & 4.0 parsing (`I`, `E`, `N`, `P`, `T`), official SAT catalogs (`c_UsoCFDI`, `c_FormaPago`, `c_RegimenFiscal`, `c_TipoRegimen`), SAT *Visor de Nómina* `Fecha de Pago` year classification, live Excel `SUMIFS` / `COUNTIFS` / `SUM` formulas, Mexican dates (`dd/mm/yyyy`), and Landscape print setup.
-3. **Autonomous Machine Learning Layer (`scikit-learn`):**
-   - **Expense & Accounting Ledger Classifier** (`Word + Char-WB TF-IDF` + `Calibrated LinearSVC`): Trained on **25,042 examples** derived from the official **52,514-entry SAT `c_ClaveProdServ` catalog** + real Mexican commercial invoice phrasing across **14 Mexican accounting categories** — **93.75% Accuracy / 92.46% Macro-F1** on 5,009 held-out test samples (accurate even when vendors use `ClaveProdServ = 01010101`).
-   - **Hybrid Fiscal Risk & Anomaly Detector** (`RobustScaler + IsolationForest` — **87.76% Precision / 80.00% F1** + Mexican SAT LISR/CFF audit rules): Flags cash payments `> $2,000 MXN` (Art. 27 LISR), cross-year `Fecha de Pago` vs. `Fecha de Emisión`, `PPD` invoices missing a `Complemento de Pago (REP)`, potential duplicate invoices, arithmetic mismatches, and statistical amount/profile outliers.
-4. **Zero-Persistence Privacy:**
-   - Uploaded XMLs and ZIPs are processed strictly in RAM and never saved to disk.
+- **Aplicación en vivo:** https://automatizador-cfdi-excel.streamlit.app/
 
 ---
 
-## Project Structure
+## Capacidades Principales (v2.0)
+
+1. **Alineación a los 4 Visores Oficiales del SAT:**
+   - **Visor de Nómina (`Detalle Mensual Nómina` + `UUIDs Nómina`):** Matriz horizontal `Total | Enero ... Diciembre` agrupada por **Ejercicio y Mes de Fecha de Pago** con fórmulas vivas (`SUMIFS` / `COUNTIFS`), desglose de **Aguinaldo exento (`002`)**, **Prima vacacional exenta (`021`)**, **PTU exenta (`003`)**, **ISR retenido y claves de ajuste oficiales** (`024`, `026`, `042`, `101`, `001`, `004`, `005`), **Subsidio al empleo** y hoja oficial de `UUIDs` con validación de `Error de Timbrado`.
+   - **Visor de Facturas Emitidas y Recibidas (`Detalle Mensual Facturas`):** Matriz mensual `Enero–Diciembre` separando **PUE vs. PPD**, bases e impuestos por tasa (**IVA 16%**, **IVA 8%**, **IVA 0%**, **Base Exenta**, **IEPS**), **Retenciones de ISR e IVA**, **Notas de Crédito (`E`)** y flujo de **Complementos de Pago (`P`)**. Vista completa o compacta configurable en `Preferencias`.
+   - **Visor de Deducciones Personales (`Deducciones Personales` — Art. 151 LISR):** Identifica automáticamente comprobantes `D01`–`D10` y valida el requisito de forma de pago bancarizada (*Procede / Revisar / No procede*).
+   - **Folio Fiscal (`UUID`) visible en todas las tablas** (tanto en pantalla como al frente de cada hoja de Excel) para cotejo directo contra el portal del SAT.
+2. **Conciliador Automático contra Excel del Visor SAT:**
+   - Permite subir opcionalmente el archivo `.xlsx` oficial descargado del **Visor de Nómina del SAT** (`DetalleMensual` y `UUIDs`) para detectar al instante **UUIDs faltantes en tus XMLs**, **UUIDs adicionales** y **diferencias mensuales al centavo**, exportables en la hoja `Conciliación Visor SAT`.
+3. **Separación Automática Multi-Contribuyente (*Personas Físicas* y *Personas Morales*):**
+   - Un contribuyente -> genera **1 Excel** (`Papel_de_Trabajo_<RFC>_<Nombre>.xlsx`).
+   - Múltiples contribuyentes mezclados en un solo `.zip` -> detecta cada entidad fiscal automáticamente, separa *Emitidos* y *Recibidos*, y entrega **1 Excel por cliente + `00_Indice_General_Despacho.xlsx`** en un solo `.zip`.
+4. **Filtros Interactivos, Modo Claro/Oscuro y Preferencias:**
+   - Filtrado en tiempo real por ejercicio, mes, tipo, contraparte, método (`PUE`/`PPD`), búsqueda por UUID/RFC/concepto y filtro de observaciones, con descarga del reporte completo o de la vista filtrada.
+   - Clasificación contable inteligente y auditoría fiscal automática (Art. 27 y 151 LISR, consistencia `PUE`/`PPD`, `PPD` sin `REP`, cruce de ejercicio en nómina, duplicados y anomalías estadísticas), con edición directa de cuentas contables en pantalla.
+5. **Privacidad Fiscal y Reentrenamiento Seguro (MLOps sin PII):**
+   - Todos los archivos XML/ZIP se procesan exclusivamente en memoria RAM.
+   - El pipeline automático **Champion / Challenger** (`.github/workflows/retrain_ml.yml`) actualiza catálogos oficiales del SAT, integra correcciones estrictamente anonimizadas (limpiadas con `src/privacy_anonymizer.py`, sin RFC, nombres, UUID ni montos exactos) y solo promueve modelos que superan los umbrales de calidad.
+
+---
+
+## Estructura del Proyecto
 
 ```text
-sat-cfdi-ai-workbench/
-├── app.py                                              # Standalone Streamlit web application
-├── requirements.txt                                    # Deployment dependencies
+automatizador-cfdi-excel/
+├── app.py                                              # Aplicación web Streamlit (Claro/Oscuro, filtros, conciliación)
+├── requirements.txt                                    # Dependencias de producción
+├── .github/workflows/retrain_ml.yml                    # Pipeline MLOps Champion/Challenger mensual
 ├── src/
-│   ├── sat_catalogs.py                                 # Official SAT Anexo 20 catalogs & RFC classifier
-│   ├── cfdi_parser.py                                  # CFDI 3.3/4.0 parser + Multi-Taxpayer Auto-Splitter
-│   ├── ml_engine.py                                    # Autonomous ML classifier + hybrid fiscal auditor
-│   ├── excel_builder.py                                # Formula-driven Papel de Trabajo .xlsx & .zip builder
-│   └── sat_training_data.py                            # Official SAT corpus + zero-PII 3-client demo generator
-├── notebooks/
-│   └── 01_SAT_CFDI_ML_Training_and_Evaluation.ipynb    # Reproducible PACE ML training & validation notebook
+│   ├── sat_catalogs.py                                 # Catálogos oficiales SAT Anexo 20 y Nómina 1.2
+│   ├── cfdi_parser.py                                  # Parser CFDI 3.3/4.0 + separador multi-contribuyente
+│   ├── sat_visor_reconciler.py                         # Conciliador 1-a-1 contra Excel oficial del Visor SAT
+│   ├── ml_engine.py                                    # Clasificador contable + auditoría fiscal híbrida
+│   ├── privacy_anonymizer.py                           # Limpiador de PII y generalizador de retroalimentación
+│   ├── retrain_pipeline.py                             # Reentrenamiento con Quality Gates (Champion/Challenger)
+│   ├── excel_builder.py                                # Generador de Papeles de Trabajo estándar SAT (.xlsx / .zip)
+│   └── sat_training_data.py                            # Corpus oficial SAT y generador sintético sin PII
 ├── models/
-│   ├── expense_classifier.joblib                       # Trained NLP accounting classifier (93.75% acc)
-│   ├── anomaly_detector.joblib                         # Trained Isolation Forest fiscal anomaly detector
-│   └── model_metrics.json                              # Verified held-out validation metrics
-├── sample_data/
-│   └── Demo_Descarga_Masiva_SAT_MultiCliente.zip       # Zero-PII 3-client demo ZIP (27 CFDI 4.0 XMLs)
+│   ├── expense_classifier.joblib                       # Clasificador contable entrenado (catálogo oficial SAT)
+│   ├── anomaly_detector.joblib                         # Detector de anomalías fiscales (Isolation Forest)
+│   └── model_metrics.json                              # Métricas verificadas en conjunto de prueba
+├── notebooks/
+│   └── 01_SAT_CFDI_ML_Training_and_Evaluation.ipynb    # Notebook reproducible de entrenamiento y validación
 ├── scripts/
-│   └── fetch_sat_catalogs.py                           # Re-download official SAT JSON catalogs for retraining
+│   └── fetch_sat_catalogs.py                           # Descarga de catálogos oficiales SAT
 └── tests/
-    └── test_pipeline.py                                # Automated end-to-end verification suite
+    └── test_pipeline.py                                # Pruebas automatizadas de punta a punta e higiene
 ```
 
 ---
 
-## Run Locally
+## Ejecución Local
 
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
 ```
 
-### Retrain Models from Scratch (Optional)
+### Reentrenamiento y Pruebas
 
 ```bash
 python scripts/fetch_sat_catalogs.py
-jupyter nbconvert --to notebook --execute --inplace notebooks/01_SAT_CFDI_ML_Training_and_Evaluation.ipynb
+python src/retrain_pipeline.py
+python tests/test_pipeline.py
 ```
 
 ---
 
-## Deploy Free & Standalone on Streamlit Community Cloud (2 Minutes)
-
-1. Push this repository to GitHub (completely independent of Antigravity).
-2. Go to [share.streamlit.io](https://share.streamlit.io) → **Create app** → pick this GitHub repo, branch `main`, main file `app.py`.
-3. Click **Deploy** — you get a permanent live HTTPS link (e.g. `https://sat-cfdi-ai-workbench.streamlit.app`) you can share directly with accountants and demo clients!
-
----
-
-*Built by Juan Pablo Larios — Data Science & Financial Automation.*
+*Desarrollado por Juan Pablo Larios.*

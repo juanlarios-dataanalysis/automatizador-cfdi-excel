@@ -1,11 +1,15 @@
 """
 SAT CFDI 3.3 & 4.0 XML Parser + Multi-Taxpayer Auto-Splitter.
 
-Supports:
-  - Single .xml, folder (recursive), .zip (nested ZIPs), and raw in-memory byte uploads.
-  - All SAT CFDI types: Ingreso (I), Egreso (E), Nómina 1.2 (N), Pagos 1.0/2.0 REP (P), Traslado (T).
-  - Automatic detection of single vs. multiple taxpayers (Personas Físicas & Personas Morales)
-    using a deterministic weighted hitting-set algorithm over the Emisor/Receptor transaction graph.
+Extracts complete SAT Anexo 20 and Nómina 1.2 attributes aligned with all 4
+official SAT Visores:
+  1. Visor de Comprobantes de Nómina (Trabajador y Patrón) — exact adjustment keys,
+     Aguinaldo/Prima Vacacional/PTU exentos, Subsidio causado/entregado, and UUID metadata.
+  2. Visor de Facturas Emitidas y Recibidas — exact tax bases & amounts by rate
+     (IVA 16%, IVA 8%, IVA 0%, Exento, IEPS, ISR Retenido, IVA Retenido, IEPS Retenido)
+     plus CfdiRelacionados and PUE/PPD metadata.
+  3. Visor de Deducciones Personales (Art. 151 LISR — D01 a D10).
+  4. Complementos de Pago (REP 1.0 y 2.0) including proportional tax paid.
 """
 
 from __future__ import annotations
@@ -21,12 +25,16 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from .sat_catalogs import (
+    DED_AJUSTES_SUELDOS_EXENTOS,
+    DED_AJUSTES_SUELDOS_TODOS,
     EFECTO_SAT,
     FORMA_PAGO_SAT,
     GENERIC_RFCS,
+    MESES_ES,
     REGIMEN_FISCAL_SAT,
     REGIMEN_NOMINA_SAT,
     TIPO_NOMINA_SAT,
+    TIPO_RELACION_SAT,
     USO_CFDI_SAT,
     classify_rfc_person_type,
 )
@@ -110,8 +118,36 @@ def iter_xml_from_uploads(files: Iterable[Tuple[str, bytes]]) -> List[Tuple[str,
     return results
 
 
+def _accumulate_traslado(
+    tax_acc: Dict[str, float],
+    impuesto: str,
+    tipo_factor: str,
+    tasa: float,
+    base: float,
+    importe: float,
+) -> None:
+    tf = (tipo_factor or "").strip().lower()
+    if impuesto == "002":  # IVA
+        if tf == "exento":
+            tax_acc["base_exenta"] += base
+        elif abs(tasa - 0.16) < 0.005:
+            tax_acc["base_iva_16"] += base
+            tax_acc["iva_16"] += importe
+        elif abs(tasa - 0.08) < 0.005:
+            tax_acc["base_iva_8"] += base
+            tax_acc["iva_8"] += importe
+        elif abs(tasa) < 0.0001 and tf == "tasa":
+            tax_acc["base_iva_0"] += base
+        else:
+            # Other IVA rate fallback
+            tax_acc["iva_16"] += importe
+            tax_acc["base_iva_16"] += base
+    elif impuesto == "003":  # IEPS
+        tax_acc["ieps_trasladado"] += importe
+
+
 def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
-    """Parse a single SAT CFDI 3.3 or 4.0 XML into a structured dictionary."""
+    """Parse a single SAT CFDI 3.3 or 4.0 XML into a complete structured record."""
     root = ET.fromstring(xml_bytes)
     _, root_local = split_tag(root.tag)
     if root_local != "Comprobante":
@@ -136,17 +172,41 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
 
     emisor_rfc = emisor_nombre = emisor_regimen = ""
     receptor_rfc = receptor_nombre = receptor_regimen = uso_cfdi_cod = ""
+    tipo_relacion_cod = ""
+    uuids_relacionados: List[str] = []
+
     imp_trasladados = imp_retenidos = 0.0
-    iva_trasladado = isr_retenido_fac = iva_retenido_fac = 0.0
+    isr_retenido_fac = iva_retenido_fac = ieps_retenido_fac = 0.0
 
     concepto_descs: List[str] = []
     claves_prod_serv: List[str] = []
     conceptos_detalle: List[Dict[str, Any]] = []
 
+    concept_tax_acc: Dict[str, float] = {
+        "base_iva_16": 0.0,
+        "iva_16": 0.0,
+        "base_iva_8": 0.0,
+        "iva_8": 0.0,
+        "base_iva_0": 0.0,
+        "base_exenta": 0.0,
+        "ieps_trasladado": 0.0,
+    }
+    header_tax_acc: Dict[str, float] = dict(concept_tax_acc)
+    saw_concept_traslado = False
+    saw_header_traslado = False
+
     for child in root:
         _, local = split_tag(child.tag)
         ca = child.attrib
-        if local == "Emisor":
+        if local == "CfdiRelacionados":
+            tipo_relacion_cod = ca.get("TipoRelacion", "").strip()
+            for rel in child:
+                _, rl = split_tag(rel.tag)
+                if rl == "CfdiRelacionado":
+                    ru = rel.attrib.get("UUID", "").strip().upper()
+                    if ru:
+                        uuids_relacionados.append(ru)
+        elif local == "Emisor":
             emisor_rfc = ca.get("Rfc", "").strip().upper()
             emisor_nombre = ca.get("Nombre", "").strip()
             emisor_regimen = ca.get("RegimenFiscal", "").strip()
@@ -161,57 +221,129 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
             for sub in child.iter():
                 _, sl = split_tag(sub.tag)
                 sa = sub.attrib
-                if sl == "Traslado" and sa.get("Impuesto") == "002":
-                    iva_trasladado += safe_float(sa.get("Importe"))
+                if sl == "Traslado":
+                    saw_header_traslado = True
+                    _accumulate_traslado(
+                        header_tax_acc,
+                        impuesto=sa.get("Impuesto", "").strip(),
+                        tipo_factor=sa.get("TipoFactor", "Tasa"),
+                        tasa=safe_float(sa.get("TasaOCuota")),
+                        base=safe_float(sa.get("Base")),
+                        importe=safe_float(sa.get("Importe")),
+                    )
                 elif sl == "Retencion":
-                    if sa.get("Impuesto") == "001":
-                        isr_retenido_fac += safe_float(sa.get("Importe"))
-                    elif sa.get("Impuesto") == "002":
-                        iva_retenido_fac += safe_float(sa.get("Importe"))
+                    imp_cod = sa.get("Impuesto", "").strip()
+                    val = safe_float(sa.get("Importe"))
+                    if imp_cod == "001":
+                        isr_retenido_fac += val
+                    elif imp_cod == "002":
+                        iva_retenido_fac += val
+                    elif imp_cod == "003":
+                        ieps_retenido_fac += val
         elif local == "Conceptos":
             for conc in child:
                 _, cl = split_tag(conc.tag)
-                if cl == "Concepto":
-                    c_at = conc.attrib
-                    cps = c_at.get("ClaveProdServ", "").strip()
-                    desc = c_at.get("Descripcion", "").strip()
-                    if cps:
-                        claves_prod_serv.append(cps)
-                    if desc:
-                        concepto_descs.append(desc)
-                    conceptos_detalle.append({
-                        "clave_prod_serv": cps,
-                        "cantidad": safe_float(c_at.get("Cantidad")),
-                        "clave_unidad": c_at.get("ClaveUnidad", "").strip(),
-                        "descripcion": desc,
-                        "valor_unitario": round(safe_float(c_at.get("ValorUnitario")), 2),
-                        "importe": round(safe_float(c_at.get("Importe")), 2),
-                        "descuento": round(safe_float(c_at.get("Descuento")), 2),
-                    })
+                if cl != "Concepto":
+                    continue
+                c_at = conc.attrib
+                cps = c_at.get("ClaveProdServ", "").strip()
+                desc = c_at.get("Descripcion", "").strip()
+                c_imp = safe_float(c_at.get("Importe"))
+                c_desc = safe_float(c_at.get("Descuento"))
+                if cps:
+                    claves_prod_serv.append(cps)
+                if desc:
+                    concepto_descs.append(desc)
+                conceptos_detalle.append({
+                    "clave_prod_serv": cps,
+                    "cantidad": safe_float(c_at.get("Cantidad")),
+                    "clave_unidad": c_at.get("ClaveUnidad", "").strip(),
+                    "descripcion": desc,
+                    "valor_unitario": round(safe_float(c_at.get("ValorUnitario")), 2),
+                    "importe": round(c_imp, 2),
+                    "descuento": round(c_desc, 2),
+                })
+                # Concept-level Traslados (gives exact Base per rate in both CFDI 3.3 & 4.0)
+                conc_had_iva = False
+                for sub in conc.iter():
+                    _, sl = split_tag(sub.tag)
+                    if sl == "Traslado":
+                        sa = sub.attrib
+                        imp_cod = sa.get("Impuesto", "").strip()
+                        if imp_cod == "002":
+                            conc_had_iva = True
+                        saw_concept_traslado = True
+                        base_val = safe_float(sa.get("Base")) or max(0.0, c_imp - c_desc)
+                        _accumulate_traslado(
+                            concept_tax_acc,
+                            impuesto=imp_cod,
+                            tipo_factor=sa.get("TipoFactor", "Tasa"),
+                            tasa=safe_float(sa.get("TasaOCuota")),
+                            base=base_val,
+                            importe=safe_float(sa.get("Importe")),
+                        )
+                if tipo in ("I", "E") and not conc_had_iva and c_at.get("ObjetoImp", "") in ("", "01"):
+                    concept_tax_acc["base_exenta"] += max(0.0, c_imp - c_desc)
+
+    tax_final = concept_tax_acc if saw_concept_traslado else header_tax_acc
+    if tipo in ("I", "E") and not saw_concept_traslado and not saw_header_traslado:
+        tax_final["base_exenta"] = max(0.0, subtotal - descuento)
+    elif tipo in ("I", "E") and not saw_concept_traslado and saw_header_traslado:
+        # CFDI 3.3 header Traslado lacks Base attribute: derive cleanly from Importe / rate
+        if tax_final["iva_16"] > 0 and tax_final["base_iva_16"] == 0:
+            tax_final["base_iva_16"] = round(tax_final["iva_16"] / 0.16, 2)
+        if tax_final["iva_8"] > 0 and tax_final["base_iva_8"] == 0:
+            tax_final["base_iva_8"] = round(tax_final["iva_8"] / 0.08, 2)
 
     # Complementos: TimbreFiscalDigital, Nómina 1.2, Pagos 1.0 / 2.0 (REP)
     uuid = ""
+    tiene_timbre = False
+    rfc_pac = ""
     fecha_timbrado: Optional[date] = None
+
+    version_nomina = ""
     nom_fecha_pago: Optional[date] = None
     nom_ini_dt: Optional[date] = None
     nom_fin_dt: Optional[date] = None
     nom_tipo = nom_regimen = ""
     nom_dias = 0.0
+
     perc_grav = perc_exen = otros_pagos = 0.0
     ded_isr = ded_imss = ded_otras = 0.0
     desglose_nomina: List[Dict[str, Any]] = []
 
+    # Campos exactos del Visor de Nómina SAT (DetalleMensual)
+    nom_aguinaldo_exento = 0.0
+    nom_prima_vac_exenta = 0.0
+    nom_ptu_exenta = 0.0
+    nom_ajustes_sueldos = 0.0
+    nom_ajustes_exentos = 0.0
+    nom_ajuste_aguinaldo_exento = 0.0
+    nom_ajuste_prima_vac_exenta = 0.0
+    nom_ajuste_ptu_exenta = 0.0
+    nom_ajuste_isr = 0.0
+    nom_isr_ej_anterior = 0.0
+    nom_comp_saldo_favor = 0.0
+    nom_reintegro_isr_ant = 0.0
+    nom_subsidio_entregado = 0.0
+    nom_subsidio_causado = 0.0
+
     pagos_rep: List[Dict[str, Any]] = []
     monto_total_pagos_rep = 0.0
+    iva_pagado_rep = 0.0
 
     for elem in root.iter():
         ns, local = split_tag(elem.tag)
         ns_low = ns.lower()
         ea = elem.attrib
+
         if local == "TimbreFiscalDigital":
             uuid = ea.get("UUID", "").strip().upper()
+            tiene_timbre = bool(uuid)
+            rfc_pac = ea.get("RfcProvCertif", "").strip().upper()
             fecha_timbrado = parse_iso_date(ea.get("FechaTimbrado", ""))
         elif local == "Nomina" and "nomina" in ns_low:
+            version_nomina = ea.get("Version", "1.2").strip()
             nom_fecha_pago = parse_iso_date(ea.get("FechaPago", ""))
             nom_ini_dt = parse_iso_date(ea.get("FechaInicialPago", ""))
             nom_fin_dt = parse_iso_date(ea.get("FechaFinalPago", ""))
@@ -223,11 +355,18 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
         elif local == "Percepcion" and "nomina" in ns_low:
             g = safe_float(ea.get("ImporteGravado"))
             e = safe_float(ea.get("ImporteExento"))
+            tperc = ea.get("TipoPercepcion", "").strip()
             perc_grav += g
             perc_exen += e
+            if tperc == "002":
+                nom_aguinaldo_exento += e
+            elif tperc == "021":
+                nom_prima_vac_exenta += e
+            elif tperc == "003":
+                nom_ptu_exenta += e
             desglose_nomina.append({
                 "Sección": "Percepción",
-                "Clave SAT": ea.get("TipoPercepcion", "").strip(),
+                "Clave SAT": tperc,
                 "Concepto": ea.get("Concepto", "").strip(),
                 "Gravado": round(g, 2),
                 "Exento": round(e, 2),
@@ -242,6 +381,20 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
                 ded_imss += imp
             else:
                 ded_otras += imp
+
+            if tded in DED_AJUSTES_SUELDOS_TODOS:
+                nom_ajustes_sueldos += imp
+            if tded in DED_AJUSTES_SUELDOS_EXENTOS:
+                nom_ajustes_exentos += imp
+            if tded == "024":
+                nom_ajuste_aguinaldo_exento += imp
+            elif tded == "042":
+                nom_ajuste_prima_vac_exenta += imp
+            elif tded == "026":
+                nom_ajuste_ptu_exenta += imp
+            elif tded == "101":
+                nom_isr_ej_anterior += imp
+
             desglose_nomina.append({
                 "Sección": "Deducción",
                 "Clave SAT": tded,
@@ -252,11 +405,26 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
             })
         elif local == "OtroPago" and "nomina" in ns_low:
             imp = safe_float(ea.get("Importe"))
+            top = ea.get("TipoOtroPago", "").strip()
             otros_pagos += imp
-            if imp > 0 or ea.get("TipoOtroPago", "").strip() != "002":
+            if top == "001" or top == "007":
+                nom_ajuste_isr += imp
+            elif top == "002":
+                nom_subsidio_entregado += imp
+            elif top == "004":
+                nom_comp_saldo_favor += imp
+            elif top == "005":
+                nom_reintegro_isr_ant += imp
+
+            for sub_op in elem:
+                _, sub_l = split_tag(sub_op.tag)
+                if sub_l == "SubsidioAlEmpleo":
+                    nom_subsidio_causado += safe_float(sub_op.attrib.get("SubsidioCausado"))
+
+            if imp > 0 or top != "002":
                 desglose_nomina.append({
                     "Sección": "Otro Pago",
-                    "Clave SAT": ea.get("TipoOtroPago", "").strip(),
+                    "Clave SAT": top,
                     "Concepto": ea.get("Concepto", "").strip(),
                     "Gravado": 0.0,
                     "Exento": round(imp, 2),
@@ -271,20 +439,28 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
             found_dr = False
             for dr in elem:
                 _, drl = split_tag(dr.tag)
-                if drl == "DoctoRelacionado":
-                    found_dr = True
-                    da = dr.attrib
-                    pagos_rep.append({
-                        "fecha_pago": p_fecha,
-                        "forma_pago_cod": p_forma,
-                        "forma_pago": FORMA_PAGO_SAT.get(p_forma, p_forma),
-                        "moneda": da.get("MonedaDR", p_moneda),
-                        "id_documento": da.get("IdDocumento", "").strip().upper(),
-                        "parcialidad": int(safe_float(da.get("NumParcialidad")) or 1),
-                        "saldo_anterior": round(safe_float(da.get("ImpSaldoAnt")), 2),
-                        "imp_pagado": round(safe_float(da.get("ImpPagado")), 2),
-                        "saldo_insoluto": round(safe_float(da.get("ImpSaldoInsoluto")), 2),
-                    })
+                if drl != "DoctoRelacionado":
+                    continue
+                found_dr = True
+                da = dr.attrib
+                dr_iva = 0.0
+                for sub_dr in dr.iter():
+                    _, sl_dr = split_tag(sub_dr.tag)
+                    if sl_dr == "TrasladoDR" and sub_dr.attrib.get("ImpuestoDR") == "002":
+                        dr_iva += safe_float(sub_dr.attrib.get("ImporteDR"))
+                iva_pagado_rep += dr_iva
+                pagos_rep.append({
+                    "fecha_pago": p_fecha,
+                    "forma_pago_cod": p_forma,
+                    "forma_pago": FORMA_PAGO_SAT.get(p_forma, p_forma),
+                    "moneda": da.get("MonedaDR", p_moneda),
+                    "id_documento": da.get("IdDocumento", "").strip().upper(),
+                    "parcialidad": int(safe_float(da.get("NumParcialidad")) or 1),
+                    "saldo_anterior": round(safe_float(da.get("ImpSaldoAnt")), 2),
+                    "imp_pagado": round(safe_float(da.get("ImpPagado")), 2),
+                    "saldo_insoluto": round(safe_float(da.get("ImpSaldoInsoluto")), 2),
+                    "iva_pagado": round(dr_iva, 2),
+                })
             if not found_dr:
                 pagos_rep.append({
                     "fecha_pago": p_fecha,
@@ -296,10 +472,10 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
                     "saldo_anterior": round(p_monto, 2),
                     "imp_pagado": round(p_monto, 2),
                     "saldo_insoluto": 0.0,
+                    "iva_pagado": 0.0,
                 })
 
     if not uuid:
-        # Deterministic fallback ID for unsigned public PAC sample XMLs
         digest = hashlib.sha1(xml_bytes).hexdigest()[:16].upper()
         uuid = f"SIN-TIMBRE-{digest}"
 
@@ -309,12 +485,35 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
         else ""
     )
 
+    ref_date = nom_fecha_pago if (tipo == "N" and nom_fecha_pago) else fecha_emision
+    ejercicio = ref_date.year if ref_date else None
+    mes_num = ref_date.month if ref_date else None
+    periodo_mes = MESES_ES.get(mes_num, "") if mes_num else ""
+
+    # Error de Timbrado (alineado con Visor de Nómina SAT: solo errores estructurales/matemáticos reales)
+    errores_timbrado: List[str] = []
+    if not tiene_timbre:
+        errores_timbrado.append("Sin TimbreFiscalDigital (UUID)")
+    if tipo == "N":
+        if nom_ini_dt and nom_fin_dt and nom_ini_dt > nom_fin_dt:
+            errores_timbrado.append("Fecha inicial mayor a fecha final")
+        neto_calc = round(perc_grav + perc_exen + otros_pagos - (ded_isr + ded_imss + ded_otras), 2)
+        if abs(neto_calc - total) > 0.02:
+            errores_timbrado.append("Descuadre aritmético en nómina")
+    elif tipo in ("I", "E"):
+        tot_calc = round(subtotal - descuento + imp_trasladados - imp_retenidos, 2)
+        if abs(tot_calc - total) > 0.02:
+            errores_timbrado.append("Descuadre aritmético en CFDI")
+
     total_mxn = round(total * tipo_cambio, 2) if moneda != "MXN" and tipo_cambio > 0 else round(total, 2)
 
     return {
         "archivo": filename,
         "version": version,
+        "version_nomina": version_nomina,
         "uuid": uuid,
+        "tiene_timbre": tiene_timbre,
+        "rfc_pac": rfc_pac,
         "tipo": tipo,
         "efecto": EFECTO_SAT.get(tipo, tipo),
         "serie": serie,
@@ -322,13 +521,20 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
         "fecha_emision": fecha_emision,
         "fecha_timbrado": fecha_timbrado,
         "fecha_pago": nom_fecha_pago,
+        "fecha_inicial_pago": nom_ini_dt,
+        "fecha_final_pago": nom_fin_dt,
+        "ejercicio": ejercicio,
+        "mes_num": mes_num,
+        "periodo_mes": periodo_mes,
         "periodo": periodo_str,
         "dias": nom_dias,
         "emisor_rfc": emisor_rfc,
         "emisor_nombre": emisor_nombre or emisor_rfc,
+        "emisor_canon": emisor_nombre or emisor_rfc,
         "emisor_regimen": REGIMEN_FISCAL_SAT.get(emisor_regimen, emisor_regimen),
         "receptor_rfc": receptor_rfc,
         "receptor_nombre": receptor_nombre or receptor_rfc,
+        "receptor_canon": receptor_nombre or receptor_rfc,
         "receptor_regimen": REGIMEN_FISCAL_SAT.get(receptor_regimen, receptor_regimen),
         "regimen_nomina": nom_regimen,
         "tipo_nomina": nom_tipo,
@@ -337,6 +543,10 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
         "metodo_pago": metodo_pago,
         "forma_pago_cod": forma_pago_cod,
         "forma_pago": FORMA_PAGO_SAT.get(forma_pago_cod, forma_pago_cod),
+        "tipo_relacion_cod": tipo_relacion_cod,
+        "tipo_relacion": TIPO_RELACION_SAT.get(tipo_relacion_cod, tipo_relacion_cod),
+        "uuids_relacionados": uuids_relacionados,
+        "uuid_relacionado_str": ", ".join(uuids_relacionados),
         "moneda": moneda,
         "tipo_cambio": tipo_cambio,
         "claves_prod_serv": claves_prod_serv,
@@ -345,22 +555,48 @@ def parse_cfdi(filename: str, xml_bytes: bytes) -> Dict[str, Any]:
         "conceptos_detalle": conceptos_detalle,
         "subtotal": round(subtotal, 2),
         "descuento": round(descuento, 2),
+        "base_iva_16": round(tax_final["base_iva_16"], 2),
+        "iva_16": round(tax_final["iva_16"], 2),
+        "base_iva_8": round(tax_final["base_iva_8"], 2),
+        "iva_8": round(tax_final["iva_8"], 2),
+        "base_iva_0": round(tax_final["base_iva_0"], 2),
+        "base_exenta": round(tax_final["base_exenta"], 2),
+        "ieps_trasladado": round(tax_final["ieps_trasladado"], 2),
         "imp_trasladados": round(imp_trasladados, 2),
-        "iva_trasladado": round(iva_trasladado, 2),
+        "iva_trasladado": round(tax_final["iva_16"] + tax_final["iva_8"], 2),
         "imp_retenidos": round(imp_retenidos, 2),
         "isr_retenido_fac": round(isr_retenido_fac, 2),
         "iva_retenido_fac": round(iva_retenido_fac, 2),
+        "ieps_retenido_fac": round(ieps_retenido_fac, 2),
         "total": round(total, 2),
         "total_mxn": total_mxn,
+        # Nómina 1.2 & Visor SAT exact fields
         "perc_grav": round(perc_grav, 2),
         "perc_exen": round(perc_exen, 2),
         "otros_pagos": round(otros_pagos, 2),
         "ded_isr": round(ded_isr, 2),
         "ded_imss": round(ded_imss, 2),
         "ded_otras": round(ded_otras, 2),
+        "nom_aguinaldo_exento": round(nom_aguinaldo_exento, 2),
+        "nom_prima_vac_exenta": round(nom_prima_vac_exenta, 2),
+        "nom_ptu_exenta": round(nom_ptu_exenta, 2),
+        "nom_ajustes_sueldos": round(nom_ajustes_sueldos, 2),
+        "nom_ajustes_exentos": round(nom_ajustes_exentos, 2),
+        "nom_ajuste_aguinaldo_exento": round(nom_ajuste_aguinaldo_exento, 2),
+        "nom_ajuste_prima_vac_exenta": round(nom_ajuste_prima_vac_exenta, 2),
+        "nom_ajuste_ptu_exenta": round(nom_ajuste_ptu_exenta, 2),
+        "nom_ajuste_isr": round(nom_ajuste_isr, 2),
+        "nom_isr_ej_anterior": round(nom_isr_ej_anterior, 2),
+        "nom_comp_saldo_favor": round(nom_comp_saldo_favor, 2),
+        "nom_reintegro_isr_ant": round(nom_reintegro_isr_ant, 2),
+        "nom_subsidio_entregado": round(nom_subsidio_entregado, 2),
+        "nom_subsidio_causado": round(nom_subsidio_causado, 2),
+        "error_timbrado": "SI" if errores_timbrado else "NO",
+        "error_timbrado_detalle": "; ".join(errores_timbrado),
         "desglose": desglose_nomina,
         "pagos_rep": pagos_rep,
         "monto_total_pagos_rep": round(monto_total_pagos_rep, 2),
+        "iva_pagado_rep": round(iva_pagado_rep, 2),
     }
 
 
@@ -399,18 +635,8 @@ def parse_batch(sources: List[Tuple[str, bytes]]) -> Tuple[List[Dict[str, Any]],
 
 def detect_and_split_taxpayers(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    Autonomously detect whether a SAT batch belongs to 1 contribuyente or N contribuyentes
-    (Personas Físicas y Personas Morales) and split into clean per-taxpayer bundles.
-
-    Algorithm (Deterministic Weighted Minimum Hitting Set):
-      1. Every CFDI connects Emisor_RFC <-> Receptor_RFC.
-      2. A true taxpayer owner (Contribuyente) in a SAT Descarga Masiva acts as a hub
-         covering multiple counterparties (and often appears as both Emisor and Receptor).
-      3. Iteratively select the highest-coverage non-generic RFC until all CFDIs are covered.
-      4. For every discovered owner RFC, attach all CFDIs touching that RFC and tag each
-         CFDI's direction (`Emitido` vs. `Recibido`). If two clients in the same batch
-         invoiced each other, the invoice legitimately appears as Emitido for one and
-         Recibido for the other!
+    Autonomously detect 1 or N taxpayers (Personas Físicas / Personas Morales)
+    via deterministic weighted hitting-set coverage and split Emitidos vs. Recibidos.
     """
     if not records:
         return []
@@ -422,7 +648,6 @@ def detect_and_split_taxpayers(records: List[Dict[str, Any]]) -> List[Dict[str, 
         if r["receptor_rfc"]:
             canonical_names[r["receptor_rfc"]] = r.get("receptor_canon", r["receptor_nombre"])
 
-    # Global role statistics to break ties smartly
     global_emisor_cnt: Dict[str, int] = defaultdict(int)
     global_receptor_cnt: Dict[str, int] = defaultdict(int)
     for r in records:
@@ -466,7 +691,6 @@ def detect_and_split_taxpayers(records: List[Dict[str, Any]]) -> List[Dict[str, 
         owners.append(best_rfc)
         uncovered -= rfc_cover[best_rfc]
 
-    # Build clean per-taxpayer bundles
     bundles: List[Dict[str, Any]] = []
     for owner_rfc in owners:
         owner_records: List[Dict[str, Any]] = []
@@ -493,7 +717,6 @@ def detect_and_split_taxpayers(records: List[Dict[str, Any]]) -> List[Dict[str, 
                 if item["tipo"] == "N":
                     nomina_emi_cnt += 1
             else:
-                # Self-invoiced edge case
                 item["rol_contribuyente"] = "Emitido"
                 emitidos_cnt += 1
             owner_records.append(item)
@@ -527,6 +750,5 @@ def detect_and_split_taxpayers(records: List[Dict[str, Any]]) -> List[Dict[str, 
             "records": owner_records,
         })
 
-    # Sort largest taxpayers first
     bundles.sort(key=lambda b: (-b["total_cfdis"], b["rfc"]))
     return bundles

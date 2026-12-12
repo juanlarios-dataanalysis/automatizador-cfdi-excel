@@ -128,7 +128,7 @@ MEXICAN_INVOICE_PHRASES: Dict[str, List[Tuple[str, str, str]]] = {
 }
 
 
-def build_nlp_training_corpus(max_per_class_from_sat: int = 2500, seed: int = 42) -> Tuple[List[str], List[str]]:
+def build_nlp_training_corpus(max_per_class_from_sat: int = 8000, seed: int = 42) -> Tuple[List[str], List[str]]:
     """
     Build labeled NLP training corpus from the real 52,514-entry official SAT
     c_ClaveProdServ catalog + realistic Mexican invoice phrasings (both with
@@ -158,15 +158,15 @@ def build_nlp_training_corpus(max_per_class_from_sat: int = 2500, seed: int = 42
             # 1) Full official SAT entry (code + official Spanish description + synonyms)
             texts.append(build_classifier_text(clave_prod_serv=cid, concepto=desc, uso_cfdi_cod=uso))
             labels.append(label)
-            # 2) Code-blind text view (~45% of rows) so messy 01010101 invoices still classify accurately!
-            if rng.random() < 0.45:
+            # 2) Code-blind text view (~35% of rows) so messy 01010101 invoices still classify accurately
+            if rng.random() < 0.35:
                 texts.append(build_classifier_text(clave_prod_serv="01010101", concepto=desc, uso_cfdi_cod=""))
                 labels.append(label)
 
     # Upsample real-world Mexican commercial invoice phrasing (with & without code)
     vendors_noise = ["", "SA DE CV", "S DE RL DE CV", "MEXICO", "SERVICIOS", "MX"]
     for label, templates in MEXICAN_INVOICE_PHRASES.items():
-        for _ in range(35):
+        for _ in range(45):
             cid, uso, phrase = rng.choice(templates)
             words = phrase.split()
             if len(words) > 4 and rng.random() < 0.35:
@@ -174,54 +174,62 @@ def build_nlp_training_corpus(max_per_class_from_sat: int = 2500, seed: int = 42
             else:
                 sub = phrase
             noise = rng.choice(vendors_noise)
-            # Half with official code, half simulating messy 01010101 fallback
             use_code = cid if rng.random() < 0.55 else "01010101"
-            texts.append(build_classifier_text(clave_prod_serv=use_code, concepto=sub, uso_cfdi_cod=uso, emisor_nombre=noise))
+            tasa = "EXENTO" if uso == "D01" else "IVA_16"
+            texts.append(
+                build_classifier_text(
+                    clave_prod_serv=use_code,
+                    concepto=sub,
+                    uso_cfdi_cod=uso,
+                    emisor_nombre=noise,
+                    tasa_iva=tasa,
+                )
+            )
             labels.append(label)
 
     return texts, labels
 
 
-def build_anomaly_training_data(n_normal: int = 8000, n_eval_anomalies: int = 400, seed: int = 42) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def build_anomaly_training_data(n_normal: int = 10000, n_eval_anomalies: int = 500, seed: int = 42) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Generate realistic Mexican CFDI numerical feature distributions for training
     IsolationForest (normal transactions) + labeled evaluation set (normal + anomalies).
-    Feature order matches `ml_engine.extract_anomaly_features`:
+    Feature order matches `ml_engine.extract_anomaly_features` (9 features):
       [log1p(total_mxn), iva_ratio, ret_ratio, desc_ratio, log1p(days_diff),
-       is_efectivo, is_ppd, is_weekend, log1p(n_conc)]
+       is_cash_risk, is_ppd, is_weekend, log1p(n_conc)]
     """
     rng = np.random.default_rng(seed)
 
     def sample_normal(n: int) -> np.ndarray:
-        # Realistic Mexican invoice / payroll log-normal distribution ($150 - $95,000 MXN typical)
         log_tot = rng.normal(loc=8.2, scale=1.15, size=n).clip(4.5, 11.8)
         iva_choices = rng.choice([0.0, 0.16], size=n, p=[0.32, 0.68])
         iva_ratio = np.clip(iva_choices + rng.normal(0, 0.005, size=n), 0.0, 0.165)
         ret_ratio = rng.choice([0.0, 0.0125, 0.10, 0.2067], size=n, p=[0.84, 0.06, 0.05, 0.05])
         desc_ratio = np.where(rng.random(n) < 0.12, rng.uniform(0.01, 0.15, size=n), 0.0)
         days_diff = np.where(rng.random(n) < 0.20, rng.integers(0, 5, size=n), 0)
-        is_efec = np.where((np.expm1(log_tot) <= 1950) & (rng.random(n) < 0.18), 1.0, 0.0)
+        is_cash_risk = (rng.random(n) < 0.004).astype(float)
         is_ppd = (rng.random(n) < 0.22).astype(float)
         is_wknd = (rng.random(n) < 0.10).astype(float)
         n_conc = rng.integers(1, 6, size=n)
-        return np.column_stack([log_tot, iva_ratio, ret_ratio, desc_ratio, np.log1p(days_diff), is_efec, is_ppd, is_wknd, np.log1p(n_conc)])
+        return np.column_stack([
+            log_tot, iva_ratio, ret_ratio, desc_ratio, np.log1p(days_diff),
+            is_cash_risk, is_ppd, is_wknd, np.log1p(n_conc),
+        ])
 
     def sample_anomalies(n: int) -> np.ndarray:
         rows = []
         for i in range(n):
-            kind = i % 4
+            kind = i % 5
             if kind == 0:
-                # Extreme amount spike (e.g. $450k - $8M MXN outlier)
-                rows.append([rng.uniform(13.2, 16.0), 0.16, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, math.log1p(1)])
+                rows.append([rng.uniform(13.4, 16.0), 0.16, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, math.log1p(1)])
             elif kind == 1:
-                # Huge cash payment (e.g. $18,000 - $250,000 MXN in cash + weekend)
-                rows.append([rng.uniform(9.8, 12.5), 0.16, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, math.log1p(1)])
+                rows.append([rng.uniform(9.8, 12.6), 0.16, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, math.log1p(1)])
             elif kind == 2:
-                # Massive cross-year or late timbrado lag (60 - 450 days)
-                rows.append([rng.uniform(7.5, 11.0), 0.0, 0.0, 0.0, math.log1p(rng.uniform(60, 450)), 0.0, 0.0, 0.0, math.log1p(2)])
-            else:
-                # Abnormal discount / tax ratio (e.g. 55-90% discount or 45% tax distortion)
+                rows.append([rng.uniform(7.5, 11.2), 0.0, 0.0, 0.0, math.log1p(rng.uniform(90, 450)), 0.0, 0.0, 0.0, math.log1p(2)])
+            elif kind == 3:
                 rows.append([rng.uniform(8.5, 13.0), rng.uniform(0.35, 0.70), rng.uniform(0.25, 0.50), rng.uniform(0.45, 0.85), 0.0, 0.0, 1.0, 1.0, math.log1p(18)])
+            else:
+                rows.append([rng.uniform(8.2, 11.5), 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, math.log1p(1)])
         return np.array(rows, dtype=float)
 
     X_train_normal = sample_normal(n_normal)

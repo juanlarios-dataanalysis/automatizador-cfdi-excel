@@ -1,10 +1,8 @@
 """
-Official SAT Anexo 20 Catalogs & Mexican Accounting Taxonomy.
+Official SAT Anexo 20 & Nómina 1.2 Catalogs and Mexican Accounting Taxonomy.
 
-Loads official SAT JSON catalogs (`c_UsoCFDI.json`, `c_FormaPago.json`,
-`c_RegimenFiscal.json`, `c_ClaveProdServ.json`) when available under
-`data/official_sat/` and provides built-in fallbacks so inference works
-100% standalone anywhere (Streamlit Cloud, Hugging Face Spaces, local Mac).
+Loads official SAT JSON catalogs from `data/official_sat/` with complete
+built-in fallbacks so standalone cloud execution works reliably anywhere.
 """
 
 from __future__ import annotations
@@ -12,12 +10,27 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OFFICIAL_SAT_DIR = PROJECT_ROOT / "data" / "official_sat"
 
-GENERIC_RFCS = {"XAXX010101000", "XEXX010101000"}
+GENERIC_RFCS: Set[str] = {"XAXX010101000", "XEXX010101000"}
+
+MESES_ES: Dict[int, str] = {
+    1: "Enero",
+    2: "Febrero",
+    3: "Marzo",
+    4: "Abril",
+    5: "Mayo",
+    6: "Junio",
+    7: "Julio",
+    8: "Agosto",
+    9: "Septiembre",
+    10: "Octubre",
+    11: "Noviembre",
+    12: "Diciembre",
+}
 
 EFECTO_SAT: Dict[str, str] = {
     "I": "Ingreso",
@@ -32,20 +45,20 @@ TIPO_NOMINA_SAT: Dict[str, str] = {
     "E": "Extraordinaria",
 }
 
-REGIMEN_NOMINA_SAT: Dict[str, str] = {
-    "02": "02 - Sueldos",
+_FALLBACK_REGIMEN_NOMINA: Dict[str, str] = {
+    "02": "02 - Sueldos (Incluye ingresos señalados en la fracción I del artículo 94 de LISR)",
     "03": "03 - Jubilados",
     "04": "04 - Pensionados",
-    "05": "05 - Asimilados Miembros Soc. Coop.",
-    "06": "06 - Asimilados Integrantes Soc.",
-    "07": "07 - Asimilados Miembros Consejo",
-    "08": "08 - Asimilados Comisionistas",
+    "05": "05 - Asimilados Miembros Sociedades Cooperativas Producción",
+    "06": "06 - Asimilados Integrantes Sociedades Asociaciones Civiles",
+    "07": "07 - Asimilados Miembros consejos",
+    "08": "08 - Asimilados comisionistas",
     "09": "09 - Asimilados Honorarios",
-    "10": "10 - Asimilados Acciones",
-    "11": "11 - Asimilados Otros",
+    "10": "10 - Asimilados acciones",
+    "11": "11 - Asimilados otros",
     "12": "12 - Jubilados o Pensionados",
     "13": "13 - Indemnización o Separación",
-    "99": "99 - Otro Régimen",
+    "99": "99 - Otro Regimen",
 }
 
 _FALLBACK_FORMA_PAGO: Dict[str, str] = {
@@ -113,7 +126,40 @@ _FALLBACK_REGIMEN_FISCAL: Dict[str, str] = {
     "626": "626 - Régimen Simplificado de Confianza (RESICO)",
 }
 
-DEDUCCION_PERSONAL_USOS = {f"D{i:02d}" for i in range(1, 11)}
+_FALLBACK_TIPO_RELACION: Dict[str, str] = {
+    "01": "01 - Nota de crédito de los documentos relacionados",
+    "02": "02 - Nota de débito de los documentos relacionados",
+    "03": "03 - Devolución de mercancía sobre facturas o traslados previos",
+    "04": "04 - Sustitución de los CFDI previos",
+    "05": "05 - Traslados de mercancías facturados previamente",
+    "06": "06 - Factura generada por los traslados previos",
+    "07": "07 - CFDI por aplicación de anticipo",
+    "08": "08 - Factura generada por pagos en parcialidades",
+    "09": "09 - Factura generada por pagos diferidos",
+}
+
+# Formas de pago bancarizadas válidas para Deducciones Personales (Art. 151 LISR)
+FORMAS_PAGO_BANCARIZADAS_ART151: Set[str] = {"02", "03", "04", "28", "29"}
+DEDUCCION_PERSONAL_USOS: Set[str] = {f"D{i:02d}" for i in range(1, 11)}
+
+# Claves oficiales SAT Nómina 1.2 de ajustes de Sueldos y Salarios (Visor de Nómina)
+DED_AJUSTES_SUELDOS_EXENTOS: Set[str] = {
+    "024", "026", "028", "029", "030", "031", "033", "034", "036", "037",
+    "038", "040", "042", "048", "051", "052", "054", "055", "056", "057",
+    "058", "059", "060", "061", "062", "063", "072", "074", "076", "100",
+    "109", "111", "113", "115",
+}
+DED_AJUSTES_SUELDOS_GRAVADOS: Set[str] = {
+    "025", "027", "032", "035", "039", "041", "043", "053", "064", "073",
+    "075", "077", "078", "080", "082", "083", "084", "085", "086", "087",
+    "088", "089", "090", "091", "092", "093", "094", "095", "096", "097",
+    "098", "099", "108", "110", "112", "114",
+}
+DED_AJUSTES_SUELDOS_TODOS: Set[str] = DED_AJUSTES_SUELDOS_EXENTOS | DED_AJUSTES_SUELDOS_GRAVADOS
+
+# Claves de percepciones de separación / jubilación (distintas a sueldos ordinarios)
+PERC_SEPARACION_INDEMNIZACION: Set[str] = {"022", "023", "025"}
+PERC_JUBILACION_PENSION: Set[str] = {"039", "044", "051", "052", "053"}
 
 
 def _load_json_catalog(filename: str, fallback: Dict[str, str]) -> Dict[str, str]:
@@ -135,10 +181,14 @@ def _load_json_catalog(filename: str, fallback: Dict[str, str]) -> Dict[str, str
 FORMA_PAGO_SAT: Dict[str, str] = _load_json_catalog("c_FormaPago.json", _FALLBACK_FORMA_PAGO)
 USO_CFDI_SAT: Dict[str, str] = _load_json_catalog("c_UsoCFDI.json", _FALLBACK_USO_CFDI)
 REGIMEN_FISCAL_SAT: Dict[str, str] = _load_json_catalog("c_RegimenFiscal.json", _FALLBACK_REGIMEN_FISCAL)
+TIPO_RELACION_SAT: Dict[str, str] = _load_json_catalog("c_TipoRelacion.json", _FALLBACK_TIPO_RELACION)
+REGIMEN_NOMINA_SAT: Dict[str, str] = _load_json_catalog("nomina_tipos_regimenes.json", _FALLBACK_REGIMEN_NOMINA)
+TIPO_PERCEPCION_SAT: Dict[str, str] = _load_json_catalog("nomina_tipos_percepciones.json", {})
+TIPO_DEDUCCION_SAT: Dict[str, str] = _load_json_catalog("nomina_tipos_deducciones.json", {})
+TIPO_OTRO_PAGO_SAT: Dict[str, str] = _load_json_catalog("nomina_tipos_otros_pagos.json", {})
 
 # ==============================================================================
 # MEXICAN ACCOUNTING LEDGER CATEGORIES (CUENTAS CONTABLES ESTÁNDAR)
-# Mapped cleanly from official SAT UNSPSC 2-digit/4-digit ClaveProdServ taxonomy
 # ==============================================================================
 ACCOUNTING_CATEGORIES: List[str] = [
     "Salud y Honorarios Médicos",
@@ -157,28 +207,21 @@ ACCOUNTING_CATEGORIES: List[str] = [
     "Publicidad y Mercadotecnia",
 ]
 
-# Official SAT UNSPSC segment/family prefix -> Mexican Accounting Category
 _FAMILY_MAP: Dict[str, str] = {
-    # Arrendamiento / bienes raíces (Segment 80 family 8013)
     "8013": "Mantenimiento, Construcción e Inmuebles",
-    # Publicidad / medios dentro de 80/82
     "8014": "Publicidad y Mercadotecnia",
-    # Seguros médicos / seguros generales
     "8413": "Servicios Financieros y Seguros",
-    # Restaurantes / catering / hoteles
     "9010": "Viáticos, Hospedaje y Restaurantes",
     "9011": "Viáticos, Hospedaje y Restaurantes",
     "9012": "Viáticos, Hospedaje y Restaurantes",
-    # Telecomunicaciones / software
     "8111": "Tecnología, Software y Telecomunicaciones",
     "8116": "Tecnología, Software y Telecomunicaciones",
-    # Mensajería / transporte / paquetería
     "7810": "Transporte, Fletes y Logística",
-    "7811": "Viáticos, Hospedaje y Restaurantes",  # transporte de pasajeros / vuelos / taxis
+    "7811": "Viáticos, Hospedaje y Restaurantes",
     "7812": "Transporte, Fletes y Logística",
     "7813": "Transporte, Fletes y Logística",
     "7814": "Transporte, Fletes y Logística",
-    "7818": "Mantenimiento, Construcción e Inmuebles",  # mantenimiento vehicular
+    "7818": "Mantenimiento, Construcción e Inmuebles",
 }
 
 _SEGMENT_MAP: Dict[str, str] = {
@@ -274,7 +317,7 @@ def classify_rfc_person_type(rfc: str) -> str:
 
 
 def load_clave_prod_serv_catalog() -> List[Dict[str, str]]:
-    """Load the full 52,514-entry official SAT c_ClaveProdServ.json catalog if downloaded."""
+    """Load the official SAT c_ClaveProdServ.json catalog if downloaded."""
     path = OFFICIAL_SAT_DIR / "c_ClaveProdServ.json"
     if not path.exists():
         return []

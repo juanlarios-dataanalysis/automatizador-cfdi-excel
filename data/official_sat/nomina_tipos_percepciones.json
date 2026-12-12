@@ -1,0 +1,194 @@
+[
+  {
+    "id": "001",
+    "descripcion": "Sueldos, Salarios  Rayas y Jornales"
+  },
+  {
+    "id": "002",
+    "descripcion": "Gratificación Anual (Aguinaldo)"
+  },
+  {
+    "id": "003",
+    "descripcion": "Participación de los Trabajadores en las Utilidades PTU"
+  },
+  {
+    "id": "004",
+    "descripcion": "Reembolso de Gastos Médicos Dentales y Hospitalarios"
+  },
+  {
+    "id": "005",
+    "descripcion": "Fondo de Ahorro"
+  },
+  {
+    "id": "006",
+    "descripcion": "Caja de ahorro"
+  },
+  {
+    "id": "009",
+    "descripcion": "Contribuciones a Cargo del Trabajador Pagadas por el Patrón"
+  },
+  {
+    "id": "010",
+    "descripcion": "Premios por puntualidad"
+  },
+  {
+    "id": "011",
+    "descripcion": "Prima de Seguro de vida"
+  },
+  {
+    "id": "012",
+    "descripcion": "Seguro de Gastos Médicos Mayores"
+  },
+  {
+    "id": "013",
+    "descripcion": "Cuotas Sindicales Pagadas por el Patrón"
+  },
+  {
+    "id": "014",
+    "descripcion": "Subsidios por incapacidad"
+  },
+  {
+    "id": "015",
+    "descripcion": "Becas para trabajadores y/o hijos"
+  },
+  {
+    "id": "019",
+    "descripcion": "Horas extra"
+  },
+  {
+    "id": "020",
+    "descripcion": "Prima dominical"
+  },
+  {
+    "id": "021",
+    "descripcion": "Prima vacacional"
+  },
+  {
+    "id": "022",
+    "descripcion": "Prima por antigüedad"
+  },
+  {
+    "id": "023",
+    "descripcion": "Pagos por separación"
+  },
+  {
+    "id": "024",
+    "descripcion": "Seguro de retiro"
+  },
+  {
+    "id": "025",
+    "descripcion": "Indemnizaciones"
+  },
+  {
+    "id": "026",
+    "descripcion": "Reembolso por funeral"
+  },
+  {
+    "id": "027",
+    "descripcion": "Cuotas de seguridad social pagadas por el patrón"
+  },
+  {
+    "id": "028",
+    "descripcion": "Comisiones"
+  },
+  {
+    "id": "029",
+    "descripcion": "Vales de despensa"
+  },
+  {
+    "id": "030",
+    "descripcion": "Vales de restaurante"
+  },
+  {
+    "id": "031",
+    "descripcion": "Vales de gasolina"
+  },
+  {
+    "id": "032",
+    "descripcion": "Vales de ropa"
+  },
+  {
+    "id": "033",
+    "descripcion": "Ayuda para renta"
+  },
+  {
+    "id": "034",
+    "descripcion": "Ayuda para artículos escolares"
+  },
+  {
+    "id": "035",
+    "descripcion": "Ayuda para anteojos"
+  },
+  {
+    "id": "036",
+    "descripcion": "Ayuda para transporte"
+  },
+  {
+    "id": "037",
+    "descripcion": "Ayuda para gastos de funeral"
+  },
+  {
+    "id": "038",
+    "descripcion": "Otros ingresos por salarios"
+  },
+  {
+    "id": "039",
+    "descripcion": "Jubilaciones, pensiones o haberes de retiro"
+  },
+  {
+    "id": "044",
+    "descripcion": "Jubilaciones, pensiones o haberes de retiro en parcialidades"
+  },
+  {
+    "id": "045",
+    "descripcion": "Ingresos en acciones o títulos valor que representan bienes"
+  },
+  {
+    "id": "046",
+    "descripcion": "Ingresos asimilados a salarios"
+  },
+  {
+    "id": "047",
+    "descripcion": "Alimentación diferentes a los establecidos en el Art 94 penúltimo párrafo LISR"
+  },
+  {
+    "id": "048",
+    "descripcion": "Habitación"
+  },
+  {
+    "id": "049",
+    "descripcion": "Premios por asistencia"
+  },
+  {
+    "id": "050",
+    "descripcion": "Viáticos"
+  },
+  {
+    "id": "051",
+    "descripcion": "Pagos por gratificaciones, primas, compensaciones, recompensas u otros a extrabajadores derivados de jubilación en parcialidades"
+  },
+  {
+    "id": "052",
+    "descripcion": "Pagos que se realicen a extrabajadores que obtengan una jubilación en parcialidades derivados de la ejecución de resoluciones judicial o de un laudo"
+  },
+  {
+    "id": "053",
+    "descripcion": "Pagos que se realicen a extrabajadores que obtengan una jubilación en una sola exhibición derivados de la ejecución de resoluciones judicial o de un laudo"
+  },
+  {
+    "id": "054",
+    "descripcion": "Días de descanso laborados"
+  },
+  {
+    "id": "055",
+    "descripcion": "Días de descanso obligatorios laborados"
+  },
+  {
+    "id": "056",
+    "descripcion": "Previsión social, Art 93 fracciones VIII y IX LISR"
+  },
+  {
+    "id": "057",
+    "descripcion": "Premios por concursos científicos, artísticos, literarios u otorgados por la federación Art 93 fracción XXIV LISR"
+  }
+]

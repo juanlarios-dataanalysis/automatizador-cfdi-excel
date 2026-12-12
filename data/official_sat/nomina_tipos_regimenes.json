@@ -1,0 +1,54 @@
+[
+  {
+    "id": "02",
+    "descripcion": "Sueldos (Incluye ingresos señalados en la fracción I del artículo 94 de LISR)"
+  },
+  {
+    "id": "03",
+    "descripcion": "Jubilados"
+  },
+  {
+    "id": "04",
+    "descripcion": "Pensionados"
+  },
+  {
+    "id": "05",
+    "descripcion": "Asimilados Miembros Sociedades Cooperativas Produccion"
+  },
+  {
+    "id": "06",
+    "descripcion": "Asimilados Integrantes Sociedades Asociaciones Civiles"
+  },
+  {
+    "id": "07",
+    "descripcion": "Asimilados Miembros consejos"
+  },
+  {
+    "id": "08",
+    "descripcion": "Asimilados comisionistas"
+  },
+  {
+    "id": "09",
+    "descripcion": "Asimilados Honorarios"
+  },
+  {
+    "id": "10",
+    "descripcion": "Asimilados acciones"
+  },
+  {
+    "id": "11",
+    "descripcion": "Asimilados otros"
+  },
+  {
+    "id": "12",
+    "descripcion": "Jubilados o Pensionados"
+  },
+  {
+    "id": "13",
+    "descripcion": "Indemnización o Separación"
+  },
+  {
+    "id": "99",
+    "descripcion": "Otro Regimen"
+  }
+]

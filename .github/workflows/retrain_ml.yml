@@ -1,0 +1,58 @@
+name: Autonomous SAT ML Retraining
+
+on:
+  schedule:
+    # Runs automatically on the 1st of every month at 06:00 UTC
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      force_promote:
+        description: "Force promotion regardless of champion score"
+        required: false
+        default: "false"
+
+permissions:
+  contents: write
+
+jobs:
+  retrain-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Refresh official SAT Anexo 20 & Nómina 1.2 catalogs
+        run: python scripts/fetch_sat_catalogs.py
+
+      - name: Run Champion/Challenger ML retraining with quality gates
+        run: |
+          if [ "${{ github.event.inputs.force_promote }}" = "true" ]; then
+            python src/retrain_pipeline.py --force
+          else
+            python src/retrain_pipeline.py
+          fi
+
+      - name: Run automated verification suite
+        run: python tests/test_pipeline.py
+
+      - name: Commit promoted model artifacts
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add models/ data/official_sat/c_FormaPago.json data/official_sat/c_RegimenFiscal.json data/official_sat/c_UsoCFDI.json data/official_sat/c_TipoRelacion.json data/official_sat/nomina_*.json
+          if git diff --cached --quiet; then
+            echo "No model changes to commit."
+          else
+            git commit -m "chore(ml): promote validated SAT CFDI model update"
+            git push
+          fi
