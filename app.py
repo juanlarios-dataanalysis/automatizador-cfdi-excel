@@ -15,12 +15,18 @@ Procesamiento estrictamente en memoria RAM.
 from __future__ import annotations
 
 import copy
+import sys
 from datetime import date
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+
+# Prevent stale-module ImportError during Streamlit Cloud hot-reloads after git push
+if "src.excel_builder" in sys.modules and not hasattr(sys.modules["src.excel_builder"], "DEFAULT_EXCEL_OPTIONS"):
+    for _mod_name in [m for m in list(sys.modules) if m == "src" or m.startswith("src.")]:
+        del sys.modules[_mod_name]
 
 from src.cfdi_parser import (
     detect_and_split_taxpayers,
