@@ -124,15 +124,24 @@ def inject_theme_css(dark_mode: bool) -> Dict[str, str]:
           }}
           [data-testid="stHeader"] {{
             background-color: {p['bg']} !important;
-            border-bottom: 1px solid {p['border']} !important;
+            border-bottom: none !important;
           }}
           [data-testid="stToolbar"], [data-testid="stToolbar"] button {{
             color: {p['muted']} !important;
           }}
           .block-container {{
-            max-width: 1240px !important;
-            padding-top: 2.2rem !important;
+            max-width: 1200px !important;
+            padding-top: 4.8rem !important;
+            padding-left: 2rem !important;
+            padding-right: 2rem !important;
             padding-bottom: 3rem !important;
+          }}
+          @media (max-width: 768px) {{
+            .block-container {{
+              padding-top: 4.3rem !important;
+              padding-left: 1rem !important;
+              padding-right: 1rem !important;
+            }}
           }}
 
           /* Explicit text colors scoped safely */
@@ -150,10 +159,14 @@ def inject_theme_css(dark_mode: bool) -> Dict[str, str]:
             letter-spacing: 0.12em;
             text-transform: uppercase;
             color: {p['muted']} !important;
-            padding-top: 0.45rem;
+            margin: 0;
+          }}
+          .utility-divider {{
+            border-bottom: 1px solid {p['border']};
+            margin: 0.35rem 0 0.85rem 0;
           }}
           .hero-wrap {{
-            padding: 1.4rem 0 1.0rem 0;
+            padding: 0.85rem 0 1.05rem 0;
           }}
           .hero-title {{
             font-size: clamp(1.75rem, 3.2vw, 2.5rem);
@@ -304,19 +317,28 @@ def inject_theme_css(dark_mode: bool) -> Dict[str, str]:
 
           /* Popover Body & Dropdown Menus — Fixes white popup in Dark Mode! */
           [data-testid="stPopoverBody"],
+          [data-testid="stPopoverBody"] > div,
           [data-baseweb="popover"],
           [data-baseweb="popover"] > div,
+          [data-baseweb="popover"] > div > div,
           [data-baseweb="menu"],
           ul[role="listbox"] {{
             background-color: {p['surface_elev']} !important;
             color: {p['ink']} !important;
-            border: 1px solid {p['border']} !important;
+            border-color: {p['border']} !important;
             border-radius: 16px !important;
+          }}
+          [data-testid="stPopoverBody"],
+          [data-baseweb="menu"] {{
+            border: 1px solid {p['border']} !important;
           }}
           [data-testid="stPopoverBody"] p,
           [data-testid="stPopoverBody"] span,
           [data-testid="stPopoverBody"] label,
           [data-testid="stPopoverBody"] div,
+          [data-testid="stCheckbox"] label p,
+          [data-testid="stRadio"] label p,
+          [data-testid="stToggle"] label p,
           [role="option"],
           [role="option"] span {{
             color: {p['ink']} !important;
@@ -1168,8 +1190,8 @@ def main() -> None:
     if "recorded_batch_hashes" not in st.session_state:
         st.session_state["recorded_batch_hashes"] = set()
 
-    # Clean Top Utility Strip
-    u_left, u_mid, u_right = st.columns([3.3, 0.95, 0.95])
+    # Clean Top Utility Strip (vertically centered, clear below Streamlit top bar on Desktop & Mobile)
+    u_left, u_mid, u_right = st.columns([3.4, 0.9, 0.9], vertical_alignment="center")
     with u_left:
         st.markdown('<div class="eyebrow-label">CFDI 3.3 · 4.0 · ESTÁNDAR VISORES SAT</div>', unsafe_allow_html=True)
     with u_mid:
@@ -1212,9 +1234,10 @@ def main() -> None:
     pal = inject_theme_css(dark_mode)
     excel_opts = st.session_state["excel_opts"]
 
-    # Open Apple-style Typographic Hero (Zero heavy boxes, Zero emojis)
+    # Subtle top navigation divider + Open Apple-style Typographic Hero
     st.markdown(
         """
+        <div class="utility-divider"></div>
         <div class="hero-wrap">
           <div class="hero-title">Automatizador CFDI · XML y ZIP a Excel</div>
           <div class="hero-sub">Convierte descargas masivas del SAT en papeles de trabajo y tableros financieros alineados a los Visores oficiales de Nómina, Facturación y Deducciones Personales.</div>
