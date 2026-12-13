@@ -58,12 +58,14 @@ MEXICAN_INVOICE_PHRASES: Dict[str, List[Tuple[str, str, str]]] = {
         ("43232304", "G03", "SUSCRIPCION MENSUAL SISTEMA CONTABLE CONTPAQI ASPEL NOI COI"),
     ],
     "Servicios Profesionales y Consultoría": [
-        ("84111500", "G03", "HONORARIOS CONTABLES Y FISCALES DECLARACION MENSUAL SAT"),
-        ("80121600", "G03", "SERVICIOS LEGALES ASESORIA JURIDICA CORPORATIVA CONTRATOS"),
+        ("84111500", "G03", "HONORARIOS CONTABLES Y FISCALES DECLARACION MENSUAL ANUAL SAT"),
+        ("80121600", "G03", "SERVICIOS LEGALES ASESORIA JURIDICA CORPORATIVA CONTRATOS LITIGIO"),
         ("80101500", "G03", "CONSULTORIA DE NEGOCIOS ESTRATEGIA COMERCIAL Y ANALISIS DE DATOS"),
         ("80111600", "G03", "SERVICIOS PROFESIONALES DE RECLUTAMIENTO Y RECURSOS HUMANOS"),
         ("84111600", "G03", "AUDITORIA FINANCIERA DICTAMEN FISCAL ESTADOS FINANCIEROS"),
-        ("80121700", "G03", "HONORARIOS NOTARIALES PROTOCOLIZACION ACTA CONSTITUTIVA"),
+        ("80121700", "G03", "HONORARIOS NOTARIALES PROTOCOLIZACION ACTA CONSTITUTIVA PODER"),
+        ("81101500", "G03", "SERVICIOS DE INGENIERIA ARQUITECTURA PERITAJE Y AVALUO PROFESIONAL"),
+        ("80101600", "G03", "GESTION DE PROYECTOS ASESORIA ADMINISTRATIVA Y FINANCIERA"),
     ],
     "Papelería y Gastos de Oficina": [
         ("14111507", "G03", "CAJA PAPEL BOND TAMAÑO CARTA 5000 HOJAS OFICINA"),
@@ -94,15 +96,21 @@ MEXICAN_INVOICE_PHRASES: Dict[str, List[Tuple[str, str, str]]] = {
     ],
     "Servicios Financieros y Seguros": [
         ("84121500", "G03", "COMISIONES BANCARIAS MANEJO DE CUENTA TRANSFERENCIAS SPEI BBVA BANORTE"),
-        ("84131602", "D07", "PRIMA DE SEGURO DE GASTOS MEDICOS MAYORES POLIZA ANUAL GNP AXA"),
-        ("84131503", "G03", "SEGURO AUTOMOTRIZ COBERTURA AMPLIA VEHICULO UTILITARIO"),
-        ("84121700", "D05", "INTERESES REALES CREDITO HIPOTECARIO INFONAVIT BANCO"),
-        ("84121600", "G03", "COMISION TERMINAL PUNTO DE VENTA CLIP MERCADOPAGO STRIPE"),
+        ("84131602", "D07", "PRIMA DE SEGURO DE GASTOS MEDICOS MAYORES POLIZA ANUAL GNP AXA METLIFE"),
+        ("84131503", "G03", "SEGURO AUTOMOTRIZ COBERTURA AMPLIA VEHICULO UTILITARIO QUALITAS"),
+        ("84121700", "D05", "INTERESES REALES CREDITO HIPOTECARIO INFONAVIT FOVISSSTE BANCO"),
+        ("84121600", "G03", "COMISION TERMINAL PUNTO DE VENTA CLIP MERCADOPAGO STRIPE OPENPAY"),
+        ("84131601", "D06", "APORTACION VOLUNTARIA PLAN PERSONAL DE RETIRO AFORE SEGURO VIDA"),
+        ("84141600", "G03", "SERVICIOS DE FACTORAJE ARRENDAMIENTO FINANCIERO Y FIANZAS"),
     ],
     "Servicios Públicos (Luz, Agua, Gas)": [
         ("83101800", "G03", "SUMINISTRO DE ENERGIA ELECTRICA CFE RECIBO BIMESTRAL LUZ"),
-        ("83101500", "G03", "SERVICIO DE SUMINISTRO DE AGUA POTABLE Y DRENAJE SACMEX"),
-        ("83101600", "G03", "SUMINISTRO DE GAS NATURAL NATURGY Y GAS LP ESTACIONARIO"),
+        ("83101500", "G03", "SERVICIO DE SUMINISTRO DE AGUA POTABLE Y DRENAJE SACMEX CESPT SIAPA"),
+        ("83101600", "G03", "SUMINISTRO DE GAS NATURAL NATURGY ENGIE Y GAS LP ESTACIONARIO"),
+        ("83101801", "G03", "CONSUMO ELECTRICO TARIFA PDBT GDMTO COMISION FEDERAL DE ELECTRICIDAD"),
+        ("83101501", "G03", "DERECHOS DE AGUA ALCANTARILLADO Y SANEAMIENTO MUNICIPAL"),
+        ("83101602", "G03", "SERVICIO DISTRIBUCION GAS LICUADO PETROLEO TANQUE ESTACIONARIO"),
+        ("83101900", "G03", "SUMINISTRO DE VAPOR CALEFACCION Y SERVICIOS PUBLICOS MUNICIPALES"),
     ],
     "Educación y Capacitación": [
         ("86121500", "D10", "COLEGIATURA MENSUAL PRIMARIA SECUNDARIA PREPARATORIA INSTITUTO"),
@@ -164,9 +172,11 @@ def build_nlp_training_corpus(max_per_class_from_sat: int = 8000, seed: int = 42
                 labels.append(label)
 
     # Upsample real-world Mexican commercial invoice phrasing (with & without code)
-    vendors_noise = ["", "SA DE CV", "S DE RL DE CV", "MEXICO", "SERVICIOS", "MX"]
+    vendors_noise = ["", "SA DE CV", "S DE RL DE CV", "SC", "MEXICO", "SERVICIOS", "MX"]
     for label, templates in MEXICAN_INVOICE_PHRASES.items():
-        for _ in range(45):
+        # Boost smaller SAT categories slightly so Macro-F1 stays strong across all 14 accounts
+        n_rep = 85 if len(buckets.get(label, [])) < 300 else 55
+        for _ in range(n_rep):
             cid, uso, phrase = rng.choice(templates)
             words = phrase.split()
             if len(words) > 4 and rng.random() < 0.35:
@@ -174,8 +184,8 @@ def build_nlp_training_corpus(max_per_class_from_sat: int = 8000, seed: int = 42
             else:
                 sub = phrase
             noise = rng.choice(vendors_noise)
-            use_code = cid if rng.random() < 0.55 else "01010101"
-            tasa = "EXENTO" if uso == "D01" else "IVA_16"
+            use_code = cid if rng.random() < 0.60 else "01010101"
+            tasa = "EXENTO" if uso == "D01" else rng.choice(["IVA_16", "IVA_16", "IVA_8"])
             texts.append(
                 build_classifier_text(
                     clave_prod_serv=use_code,
@@ -190,10 +200,11 @@ def build_nlp_training_corpus(max_per_class_from_sat: int = 8000, seed: int = 42
     return texts, labels
 
 
-def build_anomaly_training_data(n_normal: int = 10000, n_eval_anomalies: int = 500, seed: int = 42) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+def build_anomaly_training_data(n_normal: int = 12000, n_eval_anomalies: int = 600, seed: int = 42) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Generate realistic Mexican CFDI numerical feature distributions for training
-    IsolationForest (normal transactions) + labeled evaluation set (normal + anomalies).
+    IsolationForest (normal invoices + normal Mexican payroll 1.2 incl. Aguinaldo/PTU)
+    + labeled evaluation set (normal + anomalies).
     Feature order matches `ml_engine.extract_anomaly_features` (9 features):
       [log1p(total_mxn), iva_ratio, ret_ratio, desc_ratio, log1p(days_diff),
        is_cash_risk, is_ppd, is_weekend, log1p(n_conc)]
@@ -201,20 +212,41 @@ def build_anomaly_training_data(n_normal: int = 10000, n_eval_anomalies: int = 5
     rng = np.random.default_rng(seed)
 
     def sample_normal(n: int) -> np.ndarray:
-        log_tot = rng.normal(loc=8.2, scale=1.15, size=n).clip(4.5, 11.8)
-        iva_choices = rng.choice([0.0, 0.16], size=n, p=[0.32, 0.68])
-        iva_ratio = np.clip(iva_choices + rng.normal(0, 0.005, size=n), 0.0, 0.165)
-        ret_ratio = rng.choice([0.0, 0.0125, 0.10, 0.2067], size=n, p=[0.84, 0.06, 0.05, 0.05])
-        desc_ratio = np.where(rng.random(n) < 0.12, rng.uniform(0.01, 0.15, size=n), 0.0)
-        days_diff = np.where(rng.random(n) < 0.20, rng.integers(0, 5, size=n), 0)
-        is_cash_risk = (rng.random(n) < 0.004).astype(float)
-        is_ppd = (rng.random(n) < 0.22).astype(float)
-        is_wknd = (rng.random(n) < 0.10).astype(float)
-        n_conc = rng.integers(1, 6, size=n)
-        return np.column_stack([
-            log_tot, iva_ratio, ret_ratio, desc_ratio, np.log1p(days_diff),
-            is_cash_risk, is_ppd, is_wknd, np.log1p(n_conc),
+        n_nom = int(n * 0.25)
+        n_fac = n - n_nom
+        # 1) Normal commercial & personal-deduction invoices (IVA 16%, 8% frontera, 0%/exento)
+        log_tot_f = rng.normal(loc=8.2, scale=1.20, size=n_fac).clip(4.5, 11.9)
+        iva_choices = rng.choice([0.0, 0.08, 0.16], size=n_fac, p=[0.28, 0.08, 0.64])
+        iva_ratio_f = np.clip(iva_choices + rng.normal(0, 0.004, size=n_fac), 0.0, 0.165)
+        ret_ratio_f = rng.choice([0.0, 0.0125, 0.10, 0.2067], size=n_fac, p=[0.84, 0.06, 0.05, 0.05])
+        desc_ratio_f = np.where(rng.random(n_fac) < 0.12, rng.uniform(0.01, 0.15, size=n_fac), 0.0)
+        days_diff_f = np.where(rng.random(n_fac) < 0.20, rng.integers(0, 5, size=n_fac), 0)
+        is_cash_f = (rng.random(n_fac) < 0.003).astype(float)
+        is_ppd_f = (rng.random(n_fac) < 0.22).astype(float)
+        is_wknd_f = (rng.random(n_fac) < 0.10).astype(float)
+        n_conc_f = rng.integers(1, 6, size=n_fac)
+        X_fac = np.column_stack([
+            log_tot_f, iva_ratio_f, ret_ratio_f, desc_ratio_f, np.log1p(days_diff_f),
+            is_cash_f, is_ppd_f, is_wknd_f, np.log1p(n_conc_f),
         ])
+
+        # 2) Normal Mexican Nomina 1.2 receipts (including executive salaries, Aguinaldo, PTU)
+        log_tot_n = rng.normal(loc=9.7, scale=0.75, size=n_nom).clip(7.5, 11.7)
+        iva_ratio_n = np.zeros(n_nom)
+        ret_ratio_n = np.zeros(n_nom)
+        desc_ratio_n = rng.uniform(0.08, 0.34, size=n_nom)
+        days_diff_n = np.where(rng.random(n_nom) < 0.25, rng.integers(0, 5, size=n_nom), 0)
+        is_cash_n = np.zeros(n_nom)
+        is_ppd_n = np.zeros(n_nom)
+        is_wknd_n = (rng.random(n_nom) < 0.04).astype(float)
+        n_conc_n = np.ones(n_nom)
+        X_nom = np.column_stack([
+            log_tot_n, iva_ratio_n, ret_ratio_n, desc_ratio_n, np.log1p(days_diff_n),
+            is_cash_n, is_ppd_n, is_wknd_n, np.log1p(n_conc_n),
+        ])
+        X = np.vstack([X_fac, X_nom])
+        rng.shuffle(X)
+        return X
 
     def sample_anomalies(n: int) -> np.ndarray:
         rows = []

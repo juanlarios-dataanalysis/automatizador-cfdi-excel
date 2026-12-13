@@ -1,0 +1,34 @@
+[
+  {
+    "id": "01",
+    "descripcion": "No objeto de impuesto."
+  },
+  {
+    "id": "02",
+    "descripcion": "Sí objeto de impuesto."
+  },
+  {
+    "id": "03",
+    "descripcion": "Sí objeto del impuesto y no obligado al desglose."
+  },
+  {
+    "id": "04",
+    "descripcion": "Sí objeto del impuesto y no causa impuesto."
+  },
+  {
+    "id": "05",
+    "descripcion": "Sí objeto del impuesto, IVA crédito PODEBI."
+  },
+  {
+    "id": "06",
+    "descripcion": "Sí objeto del IVA, No traslado IVA."
+  },
+  {
+    "id": "07",
+    "descripcion": "No traslado del IVA, Sí desglose IEPS."
+  },
+  {
+    "id": "08",
+    "descripcion": "No traslado del IVA, No desglose IEPS."
+  }
+]

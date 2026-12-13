@@ -1,0 +1,46 @@
+[
+  {
+    "id": "01",
+    "descripcion": "Diario"
+  },
+  {
+    "id": "02",
+    "descripcion": "Semanal"
+  },
+  {
+    "id": "03",
+    "descripcion": "Catorcenal"
+  },
+  {
+    "id": "04",
+    "descripcion": "Quincenal"
+  },
+  {
+    "id": "05",
+    "descripcion": "Mensual"
+  },
+  {
+    "id": "06",
+    "descripcion": "Bimestral"
+  },
+  {
+    "id": "07",
+    "descripcion": "Unidad obra"
+  },
+  {
+    "id": "08",
+    "descripcion": "Comisión"
+  },
+  {
+    "id": "09",
+    "descripcion": "Precio alzado"
+  },
+  {
+    "id": "10",
+    "descripcion": "Decenal"
+  },
+  {
+    "id": "99",
+    "descripcion": "Otra Periodicidad"
+  }
+]

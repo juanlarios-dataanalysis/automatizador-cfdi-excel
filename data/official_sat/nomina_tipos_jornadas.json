@@ -1,0 +1,38 @@
+[
+  {
+    "id": "01",
+    "descripcion": "Diurna"
+  },
+  {
+    "id": "02",
+    "descripcion": "Nocturna"
+  },
+  {
+    "id": "03",
+    "descripcion": "Mixta"
+  },
+  {
+    "id": "04",
+    "descripcion": "Por hora"
+  },
+  {
+    "id": "05",
+    "descripcion": "Reducida"
+  },
+  {
+    "id": "06",
+    "descripcion": "Continuada"
+  },
+  {
+    "id": "07",
+    "descripcion": "Partida"
+  },
+  {
+    "id": "08",
+    "descripcion": "Por turnos"
+  },
+  {
+    "id": "99",
+    "descripcion": "Otra Jornada"
+  }
+]

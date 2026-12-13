@@ -314,28 +314,44 @@ def build_native_anomaly_detector(seed: int = 42) -> Dict[str, Any]:
     """
     Build a fast, deterministic IsolationForest natively in the active Python/sklearn
     runtime (~0.25s, cached once per process) — 100% immune to pickle version drift!
+    Calibrated on normal Mexican commercial CFDIs (16% & 8% border IVA) plus
+    normal Mexican Nomina 1.2 receipts (including Aguinaldo/PTU and 8%–35% ISR).
     """
     rng = np.random.default_rng(seed)
-    n = 3500
-    log_tot = rng.normal(loc=8.2, scale=1.15, size=n).clip(4.5, 11.8)
-    iva_choices = rng.choice([0.0, 0.16], size=n, p=[0.32, 0.68])
-    iva_ratio = np.clip(iva_choices + rng.normal(0, 0.005, size=n), 0.0, 0.165)
-    ret_ratio = rng.choice([0.0, 0.0125, 0.10, 0.2067], size=n, p=[0.84, 0.06, 0.05, 0.05])
-    desc_ratio = np.where(rng.random(n) < 0.12, rng.uniform(0.01, 0.15, size=n), 0.0)
-    days_diff = np.where(rng.random(n) < 0.20, rng.integers(0, 5, size=n), 0)
-    is_cash_risk = (rng.random(n) < 0.004).astype(float)
-    is_ppd = (rng.random(n) < 0.22).astype(float)
-    is_wknd = (rng.random(n) < 0.10).astype(float)
-    n_conc = rng.integers(1, 6, size=n)
-    X_norm = np.column_stack([
-        log_tot, iva_ratio, ret_ratio, desc_ratio, np.log1p(days_diff),
-        is_cash_risk, is_ppd, is_wknd, np.log1p(n_conc),
+    n_fac, n_nom = 3000, 1000
+    log_tot_f = rng.normal(loc=8.2, scale=1.20, size=n_fac).clip(4.5, 11.9)
+    iva_choices = rng.choice([0.0, 0.08, 0.16], size=n_fac, p=[0.28, 0.08, 0.64])
+    iva_ratio_f = np.clip(iva_choices + rng.normal(0, 0.004, size=n_fac), 0.0, 0.165)
+    ret_ratio_f = rng.choice([0.0, 0.0125, 0.10, 0.2067], size=n_fac, p=[0.84, 0.06, 0.05, 0.05])
+    desc_ratio_f = np.where(rng.random(n_fac) < 0.12, rng.uniform(0.01, 0.15, size=n_fac), 0.0)
+    days_diff_f = np.where(rng.random(n_fac) < 0.20, rng.integers(0, 5, size=n_fac), 0)
+    is_cash_f = (rng.random(n_fac) < 0.003).astype(float)
+    is_ppd_f = (rng.random(n_fac) < 0.22).astype(float)
+    is_wknd_f = (rng.random(n_fac) < 0.10).astype(float)
+    n_conc_f = rng.integers(1, 6, size=n_fac)
+    X_fac = np.column_stack([
+        log_tot_f, iva_ratio_f, ret_ratio_f, desc_ratio_f, np.log1p(days_diff_f),
+        is_cash_f, is_ppd_f, is_wknd_f, np.log1p(n_conc_f),
     ])
+
+    log_tot_n = rng.normal(loc=9.7, scale=0.75, size=n_nom).clip(7.5, 11.7)
+    X_nom = np.column_stack([
+        log_tot_n,
+        np.zeros(n_nom),
+        np.zeros(n_nom),
+        rng.uniform(0.08, 0.34, size=n_nom),
+        np.log1p(np.where(rng.random(n_nom) < 0.25, rng.integers(0, 5, size=n_nom), 0)),
+        np.zeros(n_nom),
+        np.zeros(n_nom),
+        (rng.random(n_nom) < 0.04).astype(float),
+        np.log1p(np.ones(n_nom)),
+    ])
+    X_norm = np.vstack([X_fac, X_nom])
 
     scaler = StandardScaler()
     X_scaled = scaler.fit_transform(X_norm)
     iso = IsolationForest(
-        n_estimators=160,
+        n_estimators=180,
         contamination=0.04,
         max_samples=256,
         random_state=seed,

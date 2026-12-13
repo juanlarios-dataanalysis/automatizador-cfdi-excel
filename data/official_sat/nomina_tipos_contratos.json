@@ -1,0 +1,46 @@
+[
+  {
+    "id": "01",
+    "descripcion": "Contrato de trabajo por tiempo indeterminado"
+  },
+  {
+    "id": "02",
+    "descripcion": "Contrato de trabajo para obra determinada"
+  },
+  {
+    "id": "03",
+    "descripcion": "Contrato de trabajo por tiempo determinado"
+  },
+  {
+    "id": "04",
+    "descripcion": "Contrato de trabajo por temporada"
+  },
+  {
+    "id": "05",
+    "descripcion": "Contrato de trabajo sujeto a prueba"
+  },
+  {
+    "id": "06",
+    "descripcion": "Contrato de trabajo con capacitación inicial"
+  },
+  {
+    "id": "07",
+    "descripcion": "Modalidad de contratación por pago de hora laborada"
+  },
+  {
+    "id": "08",
+    "descripcion": "Modalidad de trabajo por comisión laboral"
+  },
+  {
+    "id": "09",
+    "descripcion": "Modalidades de contratación donde no existe relación de trabajo"
+  },
+  {
+    "id": "10",
+    "descripcion": "Jubilación, pensión, retiro."
+  },
+  {
+    "id": "99",
+    "descripcion": "Otro contrato"
+  }
+]

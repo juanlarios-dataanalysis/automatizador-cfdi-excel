@@ -1,0 +1,114 @@
+[
+  {
+    "id": "01",
+    "descripcion": "Servicios profesionales."
+  },
+  {
+    "id": "02",
+    "descripcion": "Regalías por derechos de autor."
+  },
+  {
+    "id": "03",
+    "descripcion": "Autotransporte terrestre de carga."
+  },
+  {
+    "id": "04",
+    "descripcion": "Servicios prestados por comisionistas."
+  },
+  {
+    "id": "05",
+    "descripcion": "Arrendamiento."
+  },
+  {
+    "id": "06",
+    "descripcion": "Enajenación de acciones."
+  },
+  {
+    "id": "07",
+    "descripcion": "Enajenación de bienes objeto de la LIEPS, a través de mediadores, agentes, representantes, corredores, consignatarios o distribuidores."
+  },
+  {
+    "id": "08",
+    "descripcion": "Enajenación de bienes inmuebles consignada en escritura pública."
+  },
+  {
+    "id": "09",
+    "descripcion": "Enajenación de otros bienes, no consignada en escritura pública."
+  },
+  {
+    "id": "10",
+    "descripcion": "Adquisición de desperdicios industriales."
+  },
+  {
+    "id": "11",
+    "descripcion": "Adquisición de bienes consignada en escritura pública."
+  },
+  {
+    "id": "12",
+    "descripcion": "Adquisición de otros bienes, no consignada en escritura pública."
+  },
+  {
+    "id": "13",
+    "descripcion": "Otros retiros de AFORE."
+  },
+  {
+    "id": "14",
+    "descripcion": "Dividendos o utilidades distribuidas."
+  },
+  {
+    "id": "15",
+    "descripcion": "Remanente distribuible."
+  },
+  {
+    "id": "16",
+    "descripcion": "Intereses."
+  },
+  {
+    "id": "17",
+    "descripcion": "Arrendamiento en fideicomiso."
+  },
+  {
+    "id": "18",
+    "descripcion": "Pagos realizados a favor de residentes en el extranjero."
+  },
+  {
+    "id": "19",
+    "descripcion": "Enajenación de acciones u operaciones en bolsa de valores."
+  },
+  {
+    "id": "20",
+    "descripcion": "Obtención de premios."
+  },
+  {
+    "id": "21",
+    "descripcion": "Fideicomisos que no realizan actividades empresariales."
+  },
+  {
+    "id": "22",
+    "descripcion": "Planes personales de retiro."
+  },
+  {
+    "id": "23",
+    "descripcion": "Intereses reales deducibles por créditos hipotecarios."
+  },
+  {
+    "id": "24",
+    "descripcion": "Operaciones Financieras Derivadas de Capital."
+  },
+  {
+    "id": "25",
+    "descripcion": "Otro tipo de retenciones."
+  },
+  {
+    "id": "26",
+    "descripcion": "Servicios mediante Plataformas Tecnológicas"
+  },
+  {
+    "id": "27",
+    "descripcion": "Sector Financiero"
+  },
+  {
+    "id": "28",
+    "descripcion": "Pagos y retenciones a Contribuyentes del RIF"
+  }
+]
