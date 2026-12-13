@@ -30,6 +30,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from .accounting_exporters import append_accounting_sheets
+from .accounting_policies import AccountingConfig, AccountingLedgerBundle, generate_accounting_ledger
 from .sat_catalogs import DEDUCCION_PERSONAL_USOS, EFECTO_SAT, MESES_ES
 from .sat_visor_reconciler import VISOR_ROW_KEYS, compute_xml_nomina_monthly
 
@@ -41,6 +43,7 @@ DEFAULT_EXCEL_OPTIONS: Dict[str, Any] = {
     "incluir_hoja_uuids": True,
     "incluir_desglose_nomina": True,
     "incluir_cuenta_contable": True,
+    "incluir_contabilidad_formal": True,
     "vista_compacta_impuestos": False,
     "decimales": 2,
     "formato_fecha": "dd/mm/yyyy",
@@ -813,6 +816,8 @@ def build_taxpayer_workbook(
     output: Optional[Union[Path, str]] = None,
     options: Optional[Dict[str, Any]] = None,
     visor_reconciliation: Optional[Dict[str, Any]] = None,
+    accounting_ledger: Optional[AccountingLedgerBundle] = None,
+    accounting_config: Optional[AccountingConfig] = None,
 ) -> bytes:
     """Build a complete official SAT-aligned Papel de Trabajo workbook for one taxpayer."""
     opts = dict(DEFAULT_EXCEL_OPTIONS)
@@ -1529,6 +1534,10 @@ def build_taxpayer_workbook(
     )
     _configure_print_landscape(ws_res)
 
+    if opts.get("incluir_contabilidad_formal", True):
+        ledger = accounting_ledger or generate_accounting_ledger(bundle, config=accounting_config)
+        append_accounting_sheets(wb, ledger, decimals=int(opts["decimales"]))
+
     buf = io.BytesIO()
     wb.save(buf)
     xlsx_bytes = buf.getvalue()
@@ -1628,6 +1637,7 @@ def build_multi_client_zip(
     bundles: List[Dict[str, Any]],
     options: Optional[Dict[str, Any]] = None,
     reconciliations_by_rfc: Optional[Dict[str, Dict[str, Any]]] = None,
+    accounting_config: Optional[AccountingConfig] = None,
 ) -> Tuple[bytes, List[Tuple[str, bytes]]]:
     """Generate 1 SAT-aligned Excel per taxpayer + master index packaged in a .zip."""
     per_client_files: List[Tuple[str, bytes]] = []
@@ -1639,7 +1649,10 @@ def build_multi_client_zip(
         for b in bundles:
             fname = f"Papel_de_Trabajo_{b['rfc']}_{safe_filename_slug(b['nombre'])}.xlsx"
             xbytes = build_taxpayer_workbook(
-                b, options=options, visor_reconciliation=rec_map.get(b["rfc"])
+                b,
+                options=options,
+                visor_reconciliation=rec_map.get(b["rfc"]),
+                accounting_config=accounting_config,
             )
             per_client_files.append((fname, xbytes))
             zf.writestr(fname, xbytes)

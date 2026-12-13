@@ -25,13 +25,25 @@ import plotly.graph_objects as go
 import streamlit as st
 
 # Prevent stale-module ImportError during Streamlit Cloud hot-reloads
-if "src.excel_builder" in sys.modules and not hasattr(sys.modules["src.excel_builder"], "DEFAULT_EXCEL_OPTIONS"):
+if "src.excel_builder" in sys.modules and "incluir_contabilidad_formal" not in getattr(sys.modules["src.excel_builder"], "DEFAULT_EXCEL_OPTIONS", {}):
     for _mod_name in [m for m in list(sys.modules) if m == "src" or m.startswith("src.")]:
         del sys.modules[_mod_name]
 if "src.ml_engine" in sys.modules and not hasattr(sys.modules["src.ml_engine"], "PortableExpenseClassifier"):
     for _mod_name in [m for m in list(sys.modules) if m == "src" or m.startswith("src.")]:
         del sys.modules[_mod_name]
 
+from src.accounting_exporters import (
+    build_standalone_accounting_workbook,
+    export_anexo24_xml_zip,
+    export_contpaqi_txt,
+    export_policies_csv,
+)
+from src.accounting_policies import (
+    AccountingConfig,
+    AccountingLedgerBundle,
+    generate_accounting_ledger,
+)
+from src.anexo24_catalog import list_editable_category_defaults
 from src.cfdi_parser import (
     detect_and_split_taxpayers,
     iter_xml_from_uploads,
@@ -709,6 +721,298 @@ def _build_facturas_monthly_df(recs: List[Dict[str, Any]]) -> pd.DataFrame:
 
 
 # ==============================================================================
+# FORMAL ACCOUNTING WORKBENCH TAB (SAT ANEXO 24, POLICIES, TRIAL BALANCE & EXPORTS)
+# ==============================================================================
+def _render_formal_accounting_tab(
+    rfc: str,
+    taxpayer_name: str,
+    ledger: AccountingLedgerBundle,
+    cfg_state: Dict[str, Any],
+    pal: Dict[str, str],
+    decimals: int,
+) -> None:
+    """Render the Formal Accounting workbench tab (Policies, Trial Balance, P&L, Annex 24 XML, CONTPAQi)."""
+    audit = ledger.audit_summary
+    inc = ledger.income_statement
+    counts = audit["counts_by_type"]
+    bal_dot = pal["green"] if audit["all_balanced"] else pal["red"]
+    bal_txt = "Cuadrado ($0.00)" if audit["all_balanced"] else f"Diferencia {fmt_mxn(audit['variance'], decimals)}"
+    rep_iva_tot = audit["rep_iva_collected"] + audit["rep_iva_paid"]
+
+    # Executive Accounting KPI Strip
+    st.markdown(
+        f"""
+        <div class="qb-grid">
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['accent']};"></span>PÓLIZAS GENERADAS</div>
+            <div class="qb-card-value">{audit['total_policies']:,}</div>
+            <div class="qb-card-sub">Ingresos: {counts['Ingreso']} · Egresos: {counts['Egreso']} · Diario: {counts['Diario']}</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{bal_dot};"></span>PARTIDA DOBLE (DEBE = HABER)</div>
+            <div class="qb-card-value">{bal_txt}</div>
+            <div class="qb-card-sub">Sumas iguales: {fmt_mxn(audit['total_debits'], decimals)} ({audit['total_lines']:,} partidas)</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['teal']};"></span>IVA RECLASIFICADO (REP 2.0)</div>
+            <div class="qb-card-value">{fmt_mxn(rep_iva_tot, decimals)}</div>
+            <div class="qb-card-sub">Cobrado: {fmt_mxn(audit['rep_iva_collected'], decimals)} · Pagado: {fmt_mxn(audit['rep_iva_paid'], decimals)}</div>
+          </div>
+          <div class="qb-card">
+            <div class="qb-card-eyebrow"><span class="qb-dot" style="background:{pal['green'] if inc.pretax_profit >= 0 else pal['amber']};"></span>RESULTADO PRELIMINAR</div>
+            <div class="qb-card-value">{fmt_mxn(float(inc.pretax_profit), decimals)}</div>
+            <div class="qb-card-sub">Ingresos netos: {fmt_mxn(float(inc.net_revenue), decimals)} · Gastos: {fmt_mxn(float(inc.operating_expenses), decimals)}</div>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    if not ledger.policies:
+        st.info("No se generaron pólizas contables para los comprobantes visibles con los filtros actuales.")
+        return
+
+    # 4 Professional Accounting Exports Row
+    slug = safe_filename_slug(taxpayer_name)
+    d1, d2, d3, d4 = st.columns(4)
+    with d1:
+        st.download_button(
+            label="Excel Contable (.xlsx)",
+            data=build_standalone_accounting_workbook(ledger, decimals=decimals),
+            file_name=f"Contabilidad_Anexo24_{rfc}_{slug}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+            key=f"dl_acct_xlsx_{rfc}",
+        )
+    with d2:
+        st.download_button(
+            label="XML SAT Anexo 24 (.zip)",
+            data=export_anexo24_xml_zip(ledger),
+            file_name=f"Contabilidad_Electronica_Anexo24_{rfc}.zip",
+            mime="application/zip",
+            use_container_width=True,
+            key=f"dl_acct_xml_{rfc}",
+        )
+    with d3:
+        st.download_button(
+            label="Layout CONTPAQi (.txt)",
+            data=export_contpaqi_txt(ledger),
+            file_name=f"Polizas_CONTPAQi_{rfc}.txt",
+            mime="text/plain",
+            use_container_width=True,
+            key=f"dl_acct_txt_{rfc}",
+        )
+    with d4:
+        st.download_button(
+            label="Libro Diario (.csv)",
+            data=export_policies_csv(ledger),
+            file_name=f"Libro_Diario_{rfc}.csv",
+            mime="text/csv",
+            use_container_width=True,
+            key=f"dl_acct_csv_{rfc}",
+        )
+
+    # Interactive Accounting Settings & Editable Chart of Accounts (No YAML needed!)
+    with st.expander("Configuración contable y personalización de cuentas (Anexo 24)", expanded=False):
+        c1, c2, c3 = st.columns([1.4, 1.4, 1.2])
+        mode_labels = [
+            "Integral desde CFDI (PUE contado + PPD provisión + REP flujo)",
+            "Solo provisiones contables en Póliza de Diario",
+        ]
+        sel_mode = c1.radio(
+            "Tratamiento de flujo e IVA",
+            mode_labels,
+            index=0 if cfg_state["mode"] == "cfdi_cashflow" else 1,
+            key=f"acct_mode_{rfc}",
+        )
+        cp_labels = [
+            "Cuenta Global (105.01 Clientes / 201.01 Proveedores)",
+            "Subcuenta automática por cada RFC (estilo catálogo detallado)",
+        ]
+        sel_cp = c2.radio(
+            "Nivel de clientes y proveedores",
+            cp_labels,
+            index=0 if cfg_state["counterparty_mode"] == "global" else 1,
+            key=f"acct_cp_{rfc}",
+        )
+        bank_code = c3.text_input("Cuenta de Bancos", value=cfg_state["bank_account_code"], key=f"acct_bcode_{rfc}")
+        bank_name = c3.text_input("Nombre cuenta bancaria", value=cfg_state["bank_account_name"], key=f"acct_bname_{rfc}")
+        sep_tc = c3.checkbox(
+            "Separar Tarjeta de Crédito en 205.01",
+            value=cfg_state["separate_credit_card"],
+            key=f"acct_tc_{rfc}",
+        )
+
+        new_mode = "cfdi_cashflow" if sel_mode == mode_labels[0] else "accrual_only"
+        new_cp = "global" if sel_cp == cp_labels[0] else "detailed"
+        cfg_changed = (
+            new_mode != cfg_state["mode"]
+            or new_cp != cfg_state["counterparty_mode"]
+            or bank_code.strip() != cfg_state["bank_account_code"]
+            or bank_name.strip() != cfg_state["bank_account_name"]
+            or sep_tc != cfg_state["separate_credit_card"]
+        )
+        if cfg_changed:
+            cfg_state["mode"] = new_mode
+            cfg_state["counterparty_mode"] = new_cp
+            cfg_state["bank_account_code"] = bank_code.strip() or "102.01"
+            cfg_state["bank_account_name"] = bank_name.strip() or "Bancos nacionales"
+            cfg_state["separate_credit_card"] = sep_tc
+            st.rerun()
+
+        st.markdown("**Mapeo editable por categoría contable (código SAT Anexo 24)**")
+        st.caption("Modifica cualquier código o nombre de cuenta y pulsa Aplicar para regenerar todas las pólizas, la balanza y los XML al instante.")
+        defaults_tbl = list_editable_category_defaults()
+        cur_custom = cfg_state.get("custom_category_accounts", {})
+        for row in defaults_tbl:
+            cat_k = row["Categoría Contable (ML)"]
+            if cat_k in cur_custom:
+                row["Código SAT (Anexo 24)"] = cur_custom[cat_k][0]
+                row["Nombre de Cuenta Contable"] = cur_custom[cat_k][1]
+        df_map = pd.DataFrame(defaults_tbl)
+        edited_map = st.data_editor(
+            df_map,
+            use_container_width=True,
+            hide_index=True,
+            disabled=["Categoría Contable (ML)"],
+            key=f"acct_map_editor_{rfc}",
+        )
+        b_apply, b_reset, _ = st.columns([1.2, 1.2, 2.6])
+        if b_apply.button("Aplicar catálogo personalizado", key=f"btn_apply_cat_{rfc}", use_container_width=True):
+            updated_custom: Dict[str, Tuple[str, str]] = {}
+            base_lookup = {r["Categoría Contable (ML)"]: (r["Código SAT (Anexo 24)"], r["Nombre de Cuenta Contable"]) for r in list_editable_category_defaults()}
+            for _, erow in edited_map.iterrows():
+                ck = str(erow["Categoría Contable (ML)"])
+                nc = str(erow["Código SAT (Anexo 24)"]).strip()
+                nn = str(erow["Nombre de Cuenta Contable"]).strip()
+                if nc and (nc, nn) != base_lookup.get(ck):
+                    updated_custom[ck] = (nc, nn)
+            cfg_state["custom_category_accounts"] = updated_custom
+            st.rerun()
+        if b_reset.button("Restablecer catálogo SAT", key=f"btn_reset_cat_{rfc}", use_container_width=True):
+            cfg_state["custom_category_accounts"] = {}
+            st.rerun()
+
+    # Clean View Switcher inside Formal Accounting tab
+    sub_view = st.radio(
+        "Vista contable",
+        ["Pólizas Contables (Libro Diario)", "Balanza de Comprobación", "Estado de Resultados", "Catálogo Anexo 24"],
+        horizontal=True,
+        label_visibility="collapsed",
+        key=f"acct_subview_{rfc}",
+    )
+
+    if sub_view == "Pólizas Contables (Libro Diario)":
+        pf1, pf2, pf3 = st.columns([1.1, 1.1, 2.2])
+        sel_ptype = pf1.selectbox("Tipo de Póliza", ["Todas", "Ingreso", "Egreso", "Diario"], key=f"pf_type_{rfc}")
+        month_opts = ["Todos"] + [f"{y}-{m:02d} ({MESES_ES.get(m, m)})" for y, m in ledger.months]
+        sel_pmonth = pf2.selectbox("Mes Contable", month_opts, key=f"pf_mon_{rfc}")
+        sel_pq = pf3.text_input("Buscar por folio, cuenta, concepto o UUID", placeholder="Ej. 601.48, ING-2025, 216.01...", key=f"pf_q_{rfc}").strip().lower()
+
+        pol_rows = []
+        for pol in ledger.policies:
+            if sel_ptype != "Todas" and pol.policy_type_label != sel_ptype:
+                continue
+            if sel_pmonth != "Todos" and not sel_pmonth.startswith(f"{pol.year}-{pol.month:02d}"):
+                continue
+            for ln in pol.lines:
+                if sel_pq:
+                    hay = f"{pol.policy_id} {ln.account_code} {ln.account_name} {ln.concept} {ln.uuid_cfdi} {ln.counterparty_rfc}".lower()
+                    if sel_pq not in hay:
+                        continue
+                pol_rows.append({
+                    "Folio Póliza": pol.policy_id,
+                    "Fecha": pol.date_iso,
+                    "Tipo": pol.policy_type_label,
+                    "Método": pol.payment_method,
+                    "Cuenta": ln.account_code,
+                    "Código SAT": ln.sat_group_code,
+                    "Nombre de Cuenta": ln.account_name,
+                    "Concepto": ln.concept,
+                    "Folio Fiscal (UUID)": ln.uuid_cfdi,
+                    "Cargo (Debe)": float(ln.debit),
+                    "Abono (Haber)": float(ln.credit),
+                })
+
+        if pol_rows:
+            df_pol = pd.DataFrame(pol_rows)
+            st.caption(
+                f"Mostrando **{len(df_pol):,}** partidas · "
+                f"Suma Cargos: **{fmt_mxn(df_pol['Cargo (Debe)'].sum(), decimals)}** · "
+                f"Suma Abonos: **{fmt_mxn(df_pol['Abono (Haber)'].sum(), decimals)}**"
+            )
+            st.dataframe(df_pol, use_container_width=True, hide_index=True)
+        else:
+            st.info("No hay partidas que coincidan con el filtro seleccionado.")
+
+    elif sub_view == "Balanza de Comprobación":
+        tb_opts = ["Balanza Acumulada del Periodo"] + [f"Mes {y}-{m:02d} ({MESES_ES.get(m, m)})" for y, m in ledger.months]
+        sel_tb = st.selectbox("Periodo de la Balanza", tb_opts, key=f"tb_per_{rfc}")
+        if sel_tb == tb_opts[0]:
+            tb_rows = ledger.trial_balance
+        else:
+            ym_str = sel_tb.split()[1]
+            y_s, m_s = ym_str.split("-")
+            tb_rows = ledger.monthly_trial_balances.get((int(y_s), int(m_s)), [])
+
+        df_tb = pd.DataFrame([
+            {
+                "Cuenta": r.account_code,
+                "Código SAT": r.sat_group_code,
+                "Nombre de Cuenta": r.name,
+                "Rubro": r.group,
+                "Naturaleza": "Deudora (D)" if r.nature == "D" else "Acreedora (A)",
+                "Saldo Inicial": float(r.initial_balance),
+                "Cargos (Debe)": float(r.debits),
+                "Abonos (Haber)": float(r.credits),
+                "Saldo Final": float(r.final_balance),
+            }
+            for r in tb_rows
+        ])
+        if not df_tb.empty:
+            st.caption(
+                f"Total Cargos: **{fmt_mxn(df_tb['Cargos (Debe)'].sum(), decimals)}** · "
+                f"Total Abonos: **{fmt_mxn(df_tb['Abonos (Haber)'].sum(), decimals)}** · "
+                f"Diferencia: **{fmt_mxn(df_tb['Cargos (Debe)'].sum() - df_tb['Abonos (Haber)'].sum(), decimals)}**"
+            )
+            st.dataframe(df_tb, use_container_width=True, hide_index=True)
+
+    elif sub_view == "Estado de Resultados":
+        df_er = pd.DataFrame([
+            {"Rubro Contable": "Ingresos Brutos (Ventas / Servicios / Nómina)", "Referencia SAT": "401.xx", "Importe (MXN)": float(inc.gross_revenue)},
+            {"Rubro Contable": "(-) Devoluciones y Descuentos sobre Ventas", "Referencia SAT": "402.xx", "Importe (MXN)": float(inc.sales_returns_discounts)},
+            {"Rubro Contable": "(=) Ingresos Netos", "Referencia SAT": "401 - 402", "Importe (MXN)": float(inc.net_revenue)},
+            {"Rubro Contable": "(-) Costo de Ventas y Compras Netas", "Referencia SAT": "501 - 503", "Importe (MXN)": float(inc.cost_of_sales)},
+            {"Rubro Contable": "(=) Utilidad Bruta", "Referencia SAT": "Margen Bruto", "Importe (MXN)": float(inc.gross_profit)},
+            {"Rubro Contable": "(-) Gastos Generales de Operación (incluye Nómina)", "Referencia SAT": "601.xx", "Importe (MXN)": float(inc.operating_expenses)},
+            {"Rubro Contable": "     de los cuales: Nómina, Aguinaldo, Prima y PTU", "Referencia SAT": "601.01–12", "Importe (MXN)": float(inc.payroll_expenses)},
+            {"Rubro Contable": "(=) Utilidad de Operación", "Referencia SAT": "EBIT", "Importe (MXN)": float(inc.operating_profit)},
+            {"Rubro Contable": "(+) Productos Financieros", "Referencia SAT": "702.xx", "Importe (MXN)": float(inc.financing_income)},
+            {"Rubro Contable": "(-) Gastos Financieros y Comisiones", "Referencia SAT": "701.xx", "Importe (MXN)": float(inc.financing_expenses)},
+            {"Rubro Contable": "(=) Resultado Antes de Impuestos", "Referencia SAT": "Preliminar", "Importe (MXN)": float(inc.pretax_profit)},
+        ])
+        st.dataframe(df_er, use_container_width=True, hide_index=True)
+
+    else:
+        df_cat = pd.DataFrame([
+            {
+                "Cuenta": a.account_code,
+                "Código Agrupador SAT": a.sat_group_code,
+                "Descripción": a.name,
+                "Cuenta Padre": a.parent_code or "—",
+                "Nivel": a.level,
+                "Naturaleza": "Deudora (D)" if a.nature == "D" else "Acreedora (A)",
+                "Rubro": a.group,
+            }
+            for a in ledger.chart_of_accounts
+        ])
+        st.dataframe(df_cat, use_container_width=True, hide_index=True)
+        if ledger.excluded_records:
+            st.markdown("#### Comprobantes excluidos de la balanza activa (Cancelados / Traslado)")
+            st.dataframe(pd.DataFrame(ledger.excluded_records), use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
 # TAXPAYER WORKBENCH VIEW
 # ==============================================================================
 def render_taxpayer_view(
@@ -770,9 +1074,37 @@ def render_taxpayer_view(
     )
 
     view_bundle = _filter_bundle_records(full_bundle, filters) if filters_active else full_bundle
+
+    # Per-taxpayer Formal Accounting configuration (persisted in session state)
+    acct_cfg_key = f"acct_cfg_{rfc}"
+    if acct_cfg_key not in st.session_state:
+        st.session_state[acct_cfg_key] = {
+            "mode": "cfdi_cashflow",
+            "counterparty_mode": "global",
+            "bank_account_code": "102.01",
+            "bank_account_name": "Bancos nacionales",
+            "separate_credit_card": True,
+            "custom_category_accounts": {},
+        }
+    cfg_state = st.session_state[acct_cfg_key]
+    acct_config = AccountingConfig(
+        mode=cfg_state["mode"],
+        counterparty_mode=cfg_state["counterparty_mode"],
+        bank_account_code=cfg_state["bank_account_code"],
+        bank_account_name=cfg_state["bank_account_name"],
+        separate_credit_card=cfg_state["separate_credit_card"],
+        custom_category_accounts=dict(cfg_state["custom_category_accounts"]),
+    )
+    full_ledger = generate_accounting_ledger(full_bundle, config=acct_config)
+    view_ledger = generate_accounting_ledger(view_bundle, config=acct_config) if filters_active else full_ledger
+
     fname_full = f"Papel_de_Trabajo_{rfc}_{safe_filename_slug(full_bundle['nombre'])}.xlsx"
     xlsx_full = build_taxpayer_workbook(
-        full_bundle, options=excel_opts, visor_reconciliation=visor_reconciliation
+        full_bundle,
+        options=excel_opts,
+        visor_reconciliation=visor_reconciliation,
+        accounting_ledger=full_ledger,
+        accounting_config=acct_config,
     )
 
     with col_dl:
@@ -785,7 +1117,12 @@ def render_taxpayer_view(
             key=f"dl_full_{rfc}",
         )
         if filters_active and view_bundle["records"]:
-            xlsx_filt = build_taxpayer_workbook(view_bundle, options=excel_opts)
+            xlsx_filt = build_taxpayer_workbook(
+                view_bundle,
+                options=excel_opts,
+                accounting_ledger=view_ledger,
+                accounting_config=acct_config,
+            )
             st.download_button(
                 label=f"Descargar vista filtrada ({len(view_bundle['records'])})",
                 data=xlsx_filt,
@@ -867,7 +1204,7 @@ def render_taxpayer_view(
         return
 
     # Dynamic Tabs
-    tab_labels = ["Dashboard", "Detalle Mensual (SAT)"]
+    tab_labels = ["Dashboard", "Detalle Mensual (SAT)", f"Contabilidad Formal ({view_ledger.audit_summary['total_policies']})"]
     if nom_recs:
         tab_labels.append(f"Nómina ({len(nom_recs)})")
     if fac_emi:
@@ -987,6 +1324,20 @@ def render_taxpayer_view(
         if fac_rec:
             st.markdown("#### Visor de Facturas Recibidas — Detalle Mensual (PUE / PPD / IVA)")
             st.dataframe(_build_facturas_monthly_df(fac_rec), use_container_width=True, hide_index=True)
+
+    # ------------------------------------------------------------------
+    # TAB 3: CONTABILIDAD FORMAL (POLIZAS, BALANZA, ANEXO 24 Y CONTPAQi)
+    # ------------------------------------------------------------------
+    with tabs[t_idx]:
+        t_idx += 1
+        _render_formal_accounting_tab(
+            rfc=rfc,
+            taxpayer_name=full_bundle["nombre"],
+            ledger=view_ledger,
+            cfg_state=cfg_state,
+            pal=pal,
+            decimals=decimals,
+        )
 
     # ------------------------------------------------------------------
     # TAB: NÓMINA (UUID UP FRONT)
@@ -1193,7 +1544,7 @@ def main() -> None:
     # Clean Top Utility Strip (vertically centered, clear below Streamlit top bar on Desktop & Mobile)
     u_left, u_mid, u_right = st.columns([3.4, 0.9, 0.9], vertical_alignment="center")
     with u_left:
-        st.markdown('<div class="eyebrow-label">CFDI 3.3 · 4.0 · ESTÁNDAR VISORES SAT</div>', unsafe_allow_html=True)
+        st.markdown('<div class="eyebrow-label">CFDI 3.3 · 4.0 · VISORES SAT · CONTABILIDAD ANEXO 24</div>', unsafe_allow_html=True)
     with u_mid:
         dark_mode = st.toggle("Modo oscuro", value=st.session_state["dark_mode"], key="toggle_dark_mode")
         st.session_state["dark_mode"] = dark_mode
@@ -1221,11 +1572,13 @@ def main() -> None:
             inc_uid = st.checkbox("Hoja oficial de UUIDs (Nómina)", value=st.session_state["excel_opts"]["incluir_hoja_uuids"])
             inc_des = st.checkbox("Desglose de Nómina (Tabla Dinámica)", value=st.session_state["excel_opts"]["incluir_desglose_nomina"])
             inc_cta = st.checkbox("Cuenta Contable sugerida", value=st.session_state["excel_opts"]["incluir_cuenta_contable"])
+            inc_pol = st.checkbox("Contabilidad Formal (Pólizas, Balanza y Edo. Resultados)", value=st.session_state["excel_opts"].get("incluir_contabilidad_formal", True))
             st.session_state["excel_opts"] = {
                 "incluir_detalle_mensual_sat": inc_det,
                 "incluir_hoja_uuids": inc_uid,
                 "incluir_desglose_nomina": inc_des,
                 "incluir_cuenta_contable": inc_cta,
+                "incluir_contabilidad_formal": inc_pol,
                 "vista_compacta_impuestos": vista_imp.startswith("Compacta"),
                 "decimales": 0 if dec_lbl.startswith("Sin") else 2,
                 "formato_fecha": "yyyy-mm-dd" if dt_lbl == "AAAA-MM-DD" else "dd/mm/yyyy",
@@ -1274,8 +1627,8 @@ def main() -> None:
                 """
                 1. **Sube uno o varios `.zip` o `.xml`** del SAT (CFDI 3.3 y 4.0, Nómina 1.2 y Pagos 2.0).
                 2. **Estándar oficial SAT:** `UUID` al frente en cada tabla, matriz **Detalle Mensual (Enero–Diciembre)**, hoja de **UUIDs**, desglose de tasas de IVA (`16%`, `8%`, `0%`, `Exento`) y validación **Art. 151 LISR** (`D01`–`D10`).
-                3. **Multi-contribuyente:** si mezclas varios clientes, separa cada Persona Física o Moral en su propio Excel automáticamente.
-                4. **Conciliación contra Visor SAT:** adjunta opcionalmente el Excel del Visor SAT para cruzar UUIDs y totales mensuales.
+                3. **Contabilidad Formal (Anexo 24):** genera automáticamente **Pólizas de Ingreso, Egreso y Diario** con partida doble exacta (`PUE`, `PPD` + reclasificación de IVA vía `REP 2.0`), **Balanza de Comprobación**, **Estado de Resultados**, **XML oficiales SAT v1.3** y **Layout CONTPAQi (.txt)**.
+                4. **Multi-contribuyente y Visor SAT:** separa automáticamente cada Persona Física o Moral en su propio Excel y concilia folio por folio contra el Excel del Visor de Nómina SAT.
                 """
             )
 

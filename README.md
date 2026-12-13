@@ -6,9 +6,13 @@ Aplicación web independiente en Python para convertir archivos XML y descargas 
 
 ---
 
-## Capacidades Principales (v2.0)
+## Capacidades Principales (v2.2)
 
-1. **Alineación a los 4 Visores Oficiales del SAT:**
+1. **Contabilidad Formal Completa (SAT Anexo 24 v1.3):**
+   - **Pólizas Contables de Partida Doble (`Ingreso`, `Egreso`, `Diario`):** cálculo en aritmética exacta (`Decimal`) garantizando `Debe = Haber` al centavo (`$0.00` diferencia) con tratamiento oficial de **PUE** (flujo inmediato), **PPD** (provisión en Diario) y **REP 2.0** (reclasificación proporcional automática de IVA `209.01 -> 208.01` y `119.01 -> 118.01`), retenciones **RESICO `1.25%`**, honorarios/arrendamiento `10%`, IVA retenido `2/3`, **Nómina 1.2** (Patrón y Trabajador), **Notas de Crédito (`E`)** y activos fijos (`I01`–`I08`).
+   - **Catálogo de Cuentas Editable (`Código Agrupador SAT`):** vincula automáticamente las clasificaciones contables ML al catálogo oficial del SAT, soporta cuentas de Clientes/Proveedores en modo **Global** o **Subcuenta automática por RFC**, y permite personalizar cuentas desde pantalla sin archivos manuales.
+   - **3 Formatos Profesionales de Entrega:** (1) 4 hojas integradas y libro contable independiente en **Excel** (`Pólizas Contables`, `Balanza de Comprobación`, `Estado de Resultados`, `Catálogo Anexo 24`), (2) paquete **XML oficial SAT Anexo 24 v1.3** (`CatalogoCuentas`, `BalanzaComprobacion`, `PolizasPeriodo` con `PLZ:CompNal` y `UUID_CFDI`), y (3) **Layout CONTPAQi (`.txt`)** + **Libro Diario (`.csv`)**.
+2. **Alineación a los 4 Visores Oficiales del SAT:**
    - **Visor de Nómina (`Detalle Mensual Nómina` + `UUIDs Nómina`):** Matriz horizontal `Total | Enero ... Diciembre` agrupada por **Ejercicio y Mes de Fecha de Pago** con fórmulas vivas (`SUMIFS` / `COUNTIFS`), desglose de **Aguinaldo exento (`002`)**, **Prima vacacional exenta (`021`)**, **PTU exenta (`003`)**, **ISR retenido y claves de ajuste oficiales** (`024`, `026`, `042`, `101`, `001`, `004`, `005`), **Subsidio al empleo** y hoja oficial de `UUIDs` con validación de `Error de Timbrado`.
    - **Visor de Facturas Emitidas y Recibidas (`Detalle Mensual Facturas`):** Matriz mensual `Enero–Diciembre` separando **PUE vs. PPD**, bases e impuestos por tasa (**IVA 16%**, **IVA 8%**, **IVA 0%**, **Base Exenta**, **IEPS**), **Retenciones de ISR e IVA**, **Notas de Crédito (`E`)** y flujo de **Complementos de Pago (`P`)**. Vista completa o compacta configurable en `Preferencias`.
    - **Visor de Deducciones Personales (`Deducciones Personales` — Art. 151 LISR):** Identifica automáticamente comprobantes `D01`–`D10` y valida el requisito de forma de pago bancarizada (*Procede / Revisar / No procede*).
@@ -36,6 +40,9 @@ automatizador-cfdi-excel/
 ├── .github/workflows/retrain_ml.yml                    # Pipeline MLOps Champion/Challenger mensual
 ├── src/
 │   ├── sat_catalogs.py                                 # Catálogos oficiales SAT Anexo 20 y Nómina 1.2
+│   ├── anexo24_catalog.py                              # Catálogo oficial Código Agrupador SAT (Anexo 24)
+│   ├── accounting_policies.py                          # Motor puro de pólizas, balanza y estado de resultados
+│   ├── accounting_exporters.py                         # Exportadores XML SAT v1.3, CONTPAQi TXT, CSV y Excel
 │   ├── cfdi_parser.py                                  # Parser CFDI 3.3/4.0 + separador multi-contribuyente
 │   ├── sat_visor_reconciler.py                         # Conciliador 1-a-1 contra Excel oficial del Visor SAT
 │   ├── ml_engine.py                                    # Clasificador contable + auditoría fiscal híbrida
@@ -54,7 +61,8 @@ automatizador-cfdi-excel/
 ├── scripts/
 │   └── fetch_sat_catalogs.py                           # Descarga de catálogos oficiales SAT
 └── tests/
-    └── test_pipeline.py                                # Pruebas automatizadas de punta a punta e higiene
+    ├── test_pipeline.py                                # Pruebas automatizadas de punta a punta e higiene
+    └── test_accounting_policies.py                     # Pruebas de partida doble, Anexo 24 XML y CONTPAQi
 ```
 
 ---
