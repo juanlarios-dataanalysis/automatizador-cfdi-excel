@@ -936,10 +936,12 @@ def _render_formal_accounting_tab(
 
         if pol_rows:
             df_pol = pd.DataFrame(pol_rows)
+            sum_d_txt = fmt_mxn(df_pol["Cargo (Debe)"].sum(), decimals).replace("$", r"\$")
+            sum_c_txt = fmt_mxn(df_pol["Abono (Haber)"].sum(), decimals).replace("$", r"\$")
             st.caption(
                 f"Mostrando **{len(df_pol):,}** partidas · "
-                f"Suma Cargos: **{fmt_mxn(df_pol['Cargo (Debe)'].sum(), decimals)}** · "
-                f"Suma Abonos: **{fmt_mxn(df_pol['Abono (Haber)'].sum(), decimals)}**"
+                f"Suma Cargos: **{sum_d_txt}** · "
+                f"Suma Abonos: **{sum_c_txt}**"
             )
             st.dataframe(df_pol, use_container_width=True, hide_index=True)
         else:
@@ -970,10 +972,13 @@ def _render_formal_accounting_tab(
             for r in tb_rows
         ])
         if not df_tb.empty:
+            tb_d_txt = fmt_mxn(df_tb["Cargos (Debe)"].sum(), decimals).replace("$", r"\$")
+            tb_c_txt = fmt_mxn(df_tb["Abonos (Haber)"].sum(), decimals).replace("$", r"\$")
+            tb_diff_txt = fmt_mxn(df_tb["Cargos (Debe)"].sum() - df_tb["Abonos (Haber)"].sum(), decimals).replace("$", r"\$")
             st.caption(
-                f"Total Cargos: **{fmt_mxn(df_tb['Cargos (Debe)'].sum(), decimals)}** · "
-                f"Total Abonos: **{fmt_mxn(df_tb['Abonos (Haber)'].sum(), decimals)}** · "
-                f"Diferencia: **{fmt_mxn(df_tb['Cargos (Debe)'].sum() - df_tb['Abonos (Haber)'].sum(), decimals)}**"
+                f"Total Cargos: **{tb_d_txt}** · "
+                f"Total Abonos: **{tb_c_txt}** · "
+                f"Diferencia: **{tb_diff_txt}**"
             )
             st.dataframe(df_tb, use_container_width=True, hide_index=True)
 
